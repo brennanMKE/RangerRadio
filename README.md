@@ -29,6 +29,10 @@ running MPD, and the app then lets you pick one
   providers over mDNS, shows their stations grouped by provider, and sends
   each command to the right one: Play to the provider that owns the station,
   and Pause, Stop and volume to the provider whose station is playing.
+  Resting the pointer on a station shows what it's playing now, without
+  playing it (`tracks.go`): SomaFM's song list for its channels, else the
+  title the stream itself carries, read from its first few seconds. Some
+  stations don't send titles, and the tooltip says so.
 - **The contract** (`radio/protocol.go`) is imported by both, so a renamed
   field breaks the build instead of failing silently.
 

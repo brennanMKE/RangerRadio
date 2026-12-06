@@ -10,6 +10,7 @@ __TOC__
 
 Open '''Ranger Radio''' from the menu or the desktop.
 
+* '''What's on?''' Rest the pointer on a station's tile and a tooltip shows the song it's playing right now, so you can decide before switching. A few stations (KALX, KQED and some others) don't say.
 * '''Pick a station''' by clicking its tile. The stations are grouped by the Pi that offers them: see [[#Stations|Stations]].
 * '''Pause''', '''Play''' and '''Stop''' are at the top, beside what's playing now.
 * '''Volume''': drag the slider or use '''−''' and '''+'''. It stops at '''80''' on purpose, so the shop doesn't get blasted.

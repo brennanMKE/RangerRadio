@@ -132,8 +132,58 @@ function stationTile(p, s) {
 
     b.append(img, text);
     b.addEventListener("click", () => call((a) => a.Play(p.key, s.id)));
+    b.addEventListener("mouseenter", () => showTrack(b, p.key, s.id));
+    b.addEventListener("mouseleave", hideTrack);
     return b;
 }
+
+// --- what's on: a tooltip over a station tile -------------------------------
+
+// Resting the pointer on a tile asks what that station is playing now, so you
+// can decide before you switch. The app asks the station, not the speakers,
+// so nothing plays.
+const tip = document.createElement("div");
+tip.className = "track-tip";
+tip.setAttribute("role", "tooltip");
+tip.hidden = true;
+document.body.append(tip);
+let tipFor = null, tipTimer = 0;
+
+function showTrack(tile, providerKey, stationID) {
+    hideTrack();
+    tipFor = tile;
+    tipTimer = setTimeout(async () => {
+        placeTip(tile, "Checking what's on…", true);
+        let text, quiet = false;
+        try {
+            const t = await window.go.main.App.Track(providerKey, stationID);
+            text = t ? "♪ " + t : "Nothing listed right now";
+            quiet = !t;
+        } catch (e) {
+            text = "This station doesn't say what's on";
+            quiet = true;
+        }
+        if (tipFor === tile) placeTip(tile, text, quiet);
+    }, 350);
+}
+
+function hideTrack() {
+    clearTimeout(tipTimer);
+    tipFor = null;
+    tip.hidden = true;
+}
+
+function placeTip(tile, text, quiet) {
+    tip.textContent = text;
+    tip.classList.toggle("quiet", quiet);
+    tip.hidden = false;
+    const r = tile.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    const left = Math.min(Math.max(8, r.left + r.width / 2 - w / 2), window.innerWidth - w - 8);
+    const top = r.top - h - 8 >= 8 ? r.top - h - 8 : r.bottom + 8;
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+}
+window.addEventListener("scroll", hideTrack, true);
 
 // One group per provider, named after it ("Vega"), each with its own grid.
 // Rebuilt only when the providers or their stations change, not on every

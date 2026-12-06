@@ -258,6 +258,25 @@ input[type="range"]:disabled { opacity: 0.4; }
 }
 .notice.bad { border-color: var(--bad); background: #3a1716; }
 
+/* --- what's on tooltip --------------------------------------------------- */
+
+.track-tip {
+    position: fixed;
+    z-index: 50;
+    max-width: 300px;
+    padding: 8px 12px;
+    border: 1px solid var(--accent);
+    border-radius: 10px;
+    background: #16201b;
+    color: #e8efe9;
+    font-size: 14px;
+    line-height: 1.35;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.5);
+    pointer-events: none;
+}
+.track-tip[hidden] { display: none; }
+.track-tip.quiet { border-color: var(--edge); color: var(--muted); }
+
 /* --- speaker picker ---------------------------------------------------- */
 
 .speakers {
