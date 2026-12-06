@@ -157,14 +157,14 @@ function render() {
     // Connection dot: broker, then relay, then speakers.
     if (s.needsSetup) setConn("bad", "not set up", s.error);
     else if (!s.connected) setConn("bad", "no broker", "Not connected to the MQTT broker");
-    else if (!relayUp) setConn("warn", s.relayKnown ? "vega offline" : "waiting for vega");
+    else if (!relayUp) setConn("warn", s.relayKnown ? "Vega offline" : "waiting for Vega");
     else if (st && !reachable) setConn("warn", "speakers offline", st.error);
     else setConn("ok", "connected");
 
     buildStations(s.stations || []);
     if (!(s.stations || []).length) {
         el.stationsEmpty.textContent = s.connected
-            ? "Waiting for the station list from vega…"
+            ? "Waiting for the station list from Vega…"
             : "Connect to the broker to see the stations.";
     }
 
@@ -239,11 +239,11 @@ function renderNotice(s, st) {
         msg = "Can't reach the MQTT broker. It will keep trying.";
         bad = true;
     } else if (s.relayKnown && !s.relayUp) {
-        msg = "vega, which talks to the Front Speakers, is offline. The buttons will work again when it's back.";
+        msg = "Vega, which talks to the Front Speakers, is offline. The buttons will work again when it's back.";
     } else if (!s.relayKnown) {
-        msg = "Waiting to hear from vega, which talks to the Front Speakers…";
+        msg = "Waiting to hear from Vega, which talks to the Front Speakers…";
     } else if (st && !st.reachable) {
-        msg = "vega can't reach the Front Speakers" + (st.error ? " (" + st.error + ")" : "") + ".";
+        msg = "Vega can't reach the Front Speakers" + (st.error ? " (" + st.error + ")" : "") + ".";
     } else if (st && st.status !== "stop" && st.service && st.service !== "webradio") {
         msg = "Someone is playing " + serviceName(st.service) + " on the Front Speakers. Picking a station takes over.";
     }
