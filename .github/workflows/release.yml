@@ -1,4 +1,7 @@
-# Builds Ranger Radio for macOS, Windows and Linux arm64 (the workstation
+# The Mac app is not built here: release-mac.sh signs and notarizes it on a Mac
+# with the Developer ID, and attaches it to the release this workflow creates.
+#
+# Builds Ranger Radio for Windows and Linux arm64 (the workstation
 # Pis), plus the provider for the radio Pis, and attaches them to a GitHub release.
 #
 # Push a tag that matches wails.json's productVersion to publish:
@@ -50,9 +53,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            name: macos-universal
-            platform: darwin/universal
           - os: windows-latest
             name: windows-amd64
             platform: windows/amd64
@@ -89,10 +89,6 @@ jobs:
           mkdir -p dist
           out="dist/RangerRadio-$VERSION-${{ matrix.name }}"
           case "${{ runner.os }}" in
-            macOS)
-              # Same rename as build-mac.sh; see there for why.
-              mv build/bin/rangerradio.app "build/bin/Ranger Radio.app"
-              ditto -c -k --keepParent "build/bin/Ranger Radio.app" "$out.zip" ;;
             Windows)
               mv build/bin/rangerradio.exe "build/bin/RangerRadio.exe"
               (cd build/bin && 7z a "../../$out.zip" RangerRadio.exe) ;;

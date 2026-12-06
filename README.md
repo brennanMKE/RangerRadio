@@ -114,10 +114,19 @@ go vet ./... && go test ./...
 ## Releases
 
 Pushing a tag `vX.Y.Z` that matches `productVersion` in `wails.json` runs
-`.github/workflows/release.yml`. It builds the app for macOS (universal),
-Windows (amd64) and Linux arm64, builds the provider for armv6 and arm64, and
-publishes them as a GitHub release with `SHA256SUMS`. The Mac and Windows
-builds aren't signed, so macOS and Windows warn the first time they're opened.
+`.github/workflows/release.yml`. It builds the app for Windows (amd64) and
+Linux arm64, builds the provider for armv6 and arm64, and publishes them as a
+GitHub release with `SHA256SUMS`.
+
+The Mac app is signed with the Developer ID and notarized on a Mac, so the
+signing key never leaves the keychain. After the workflow has published:
+
+```bash
+./release-mac.sh --upload vX.Y.Z
+```
+
+The Windows build isn't signed, so SmartScreen warns the first time it's
+opened ("More info" → "Run anyway").
 
 The Pis are deployed from the workshop's pi-fleet Ansible repo.
 
