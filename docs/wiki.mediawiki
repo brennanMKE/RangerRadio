@@ -13,6 +13,7 @@ Open '''Ranger Radio''' from the menu or the desktop.
 * '''What's on?''' Rest the pointer on a station's tile and a tooltip shows the song it's playing right now, so you can decide before switching. A few stations (KALX, KQED and some others) don't say.
 * '''Pick a station''' by clicking its tile. The stations are grouped by the Pi that offers them: see [[#Stations|Stations]].
 * '''Pause''', '''Play''' and '''Stop''' are at the top, beside what's playing now.
+* '''Keyboard''': '''Space''' plays or pauses, '''↑''' and '''↓''' turn the volume up and down, and '''Esc''' closes a window. They're also listed in '''About'''.
 * '''Volume''': drag the slider or use '''−''' and '''+'''. It stops at '''80''' on purpose, so the shop doesn't get blasted.
 * The top of the window always shows what the Front Speakers are '''really''' doing, whoever started it. If someone is playing music from a phone with AirPlay, Ranger Radio says so. Picking a station takes over from them, so check the room first.
 * '''Several sets of speakers''': if the station Pis can play to more than one set, a row of buttons above the player lets you pick which one. Each shows what's playing there. The controls and tiles then act on the speakers you picked, and a Pi that can't reach them shows its stations dimmed. Your computer remembers the pick.

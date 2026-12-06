@@ -35,16 +35,16 @@
                 <div class="now-song" id="nowSong"></div>
             </div>
             <div class="transport">
-                <button type="button" id="playPause" class="big" disabled>▶ Play</button>
+                <button type="button" id="playPause" class="big" title="Play or pause (Space)" disabled>▶ Play</button>
                 <button type="button" id="stop" class="big ghost" disabled>■ Stop</button>
             </div>
         </section>
 
         <section class="volume">
             <span class="vol-label">Volume</span>
-            <button type="button" id="volDown" class="step" aria-label="Quieter">−</button>
+            <button type="button" id="volDown" class="step" aria-label="Quieter" title="Quieter (↓)">−</button>
             <input type="range" id="vol" min="0" max="80" step="1" value="0" disabled>
-            <button type="button" id="volUp" class="step" aria-label="Louder">+</button>
+            <button type="button" id="volUp" class="step" aria-label="Louder" title="Louder (↑)">+</button>
             <span class="vol-value" id="volValue">–</span>
         </section>
 
@@ -81,6 +81,7 @@
             <h2 id="aboutTitle">Ranger Radio</h2>
             <p class="hint">Bay Area radio on Sequoia Fabrica's Front Speakers.</p>
             <dl id="aboutRows" class="about-rows"></dl>
+            <p class="hint keys"><kbd>Space</kbd> play or pause · <kbd>↑</kbd> <kbd>↓</kbd> volume · <kbd>Esc</kbd> close</p>
             <p id="aboutUpdate" class="hint"></p>
             <div class="modal-actions"><button type="button" id="aboutCheck" class="ghost">Check for updates</button><button type="button" id="aboutClose">Close</button></div>
         </div>

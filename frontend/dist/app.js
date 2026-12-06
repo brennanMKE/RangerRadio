@@ -594,11 +594,43 @@ el.aboutCheck.addEventListener("click", checkNow);
 el.updateBtn.addEventListener("click", updateAction);
 el.aboutBack.addEventListener("click", (e) => { if (e.target === el.aboutBack) hideAbout(); });
 
+// Keyboard: Space plays or pauses, the up and down arrows change the volume,
+// and Escape closes a dialog. Space works wherever focus is (Enter still
+// clicks a focused button), but not while typing or with a dialog open; the
+// arrows leave a focused volume slider to do its own thing.
 document.addEventListener("keydown", (e) => {
-    if (e.key !== "Escape") return;
-    hideAbout();
-    closeSettings();
+    if (e.key === "Escape") {
+        hideAbout();
+        closeSettings();
+        return;
+    }
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const t = e.target;
+    const typing = t instanceof HTMLElement && (t.isContentEditable || t.tagName === "TEXTAREA" ||
+        (t.tagName === "INPUT" && t.type !== "range" && t.type !== "button"));
+    if (typing || !el.settingsBack.hidden || !el.aboutBack.hidden) return;
+
+    if (e.key === " " || e.code === "Space") {
+        e.preventDefault();
+        if (!e.repeat && !el.playPause.disabled) {
+            flash(el.playPause);
+            playPause();
+        }
+    } else if ((e.key === "ArrowUp" || e.key === "ArrowDown") && t !== el.vol) {
+        e.preventDefault();
+        if (el.vol.disabled) return;
+        const up = e.key === "ArrowUp";
+        flash(up ? el.volUp : el.volDown);
+        queueVolume(Number(el.vol.value) + (up ? 5 : -5));
+    }
 });
+
+// flash shows which control a key pressed.
+function flash(b) {
+    b.classList.remove("keyed");
+    void b.offsetWidth;
+    b.classList.add("keyed");
+}
 
 // Wails injects its bindings after the page loads, so wait for them.
 (async function start() {

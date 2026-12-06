@@ -258,6 +258,25 @@ input[type="range"]:disabled { opacity: 0.4; }
 }
 .notice.bad { border-color: var(--bad); background: #3a1716; }
 
+/* --- keyboard ------------------------------------------------------------ */
+
+kbd {
+    display: inline-block;
+    min-width: 1.6em;
+    padding: 1px 6px;
+    border: 1px solid var(--edge);
+    border-bottom-width: 2px;
+    border-radius: 5px;
+    font: inherit;
+    font-size: 0.9em;
+    text-align: center;
+}
+.keyed { animation: keyed 0.25s ease-out; }
+@keyframes keyed {
+    from { transform: scale(0.94); filter: brightness(1.3); }
+    to   { transform: none; filter: none; }
+}
+
 /* --- what's on tooltip --------------------------------------------------- */
 
 .track-tip {
