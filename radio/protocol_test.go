@@ -2,31 +2,6 @@ package radio
 
 import "testing"
 
-func intp(n int) *int { return &n }
-
-func TestValidate(t *testing.T) {
-	ok := []Command{
-		{Action: ActionPlay, Station: "bff"},
-		{Action: ActionPause}, {Action: ActionResume}, {Action: ActionStop}, {Action: ActionStatus},
-		{Action: ActionVolume, Volume: intp(0)}, {Action: ActionVolume, Volume: intp(100)},
-	}
-	for _, c := range ok {
-		if err := c.Validate(); err != nil {
-			t.Errorf("%+v: unexpected error %v", c, err)
-		}
-	}
-	bad := []Command{
-		{Action: ActionPlay}, {Action: ActionPlay, Station: "  "},
-		{Action: ActionVolume}, {Action: ActionVolume, Volume: intp(-1)}, {Action: ActionVolume, Volume: intp(101)},
-		{Action: "reboot"}, {},
-	}
-	for _, c := range bad {
-		if c.Validate() == nil {
-			t.Errorf("%+v: expected an error", c)
-		}
-	}
-}
-
 func TestParseStations(t *testing.T) {
 	good := `[{"id":"bff","name":"BFF.fm","uri":"https://stream.bff.fm/1/mp3.mp3"}]`
 	if list, err := ParseStations([]byte(good)); err != nil || len(list) != 1 {
@@ -54,5 +29,26 @@ func TestSameIgnoresTimestamp(t *testing.T) {
 	b.Volume = 30
 	if a.Same(b) {
 		t.Error("a volume change is a change")
+	}
+}
+
+func TestParseTXT(t *testing.T) {
+	m := ParseTXT([]string{"url=http://vega.local:8765", "Name=Vega", "flag", "=junk", "repo=https://x/y?a=b"})
+	want := map[string]string{"url": "http://vega.local:8765", "name": "Vega", "flag": "", "repo": "https://x/y?a=b"}
+	if len(m) != len(want) {
+		t.Fatalf("got %v", m)
+	}
+	for k, v := range want {
+		if m[k] != v {
+			t.Errorf("%s: got %q, want %q", k, m[k], v)
+		}
+	}
+}
+
+func TestVolumeRequest(t *testing.T) {
+	for v, ok := range map[int]bool{-1: false, 0: true, 100: true, 101: false} {
+		if (VolumeRequest{Volume: v}.Validate() == nil) != ok {
+			t.Errorf("volume %d: ok should be %v", v, ok)
+		}
 	}
 }

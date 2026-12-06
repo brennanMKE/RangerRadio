@@ -1,8 +1,8 @@
 // Ranger Radio — the page. Wails binds the Go App as window.go.main.App, so
-// plain JS calls it directly and there is no npm or bundler. Go pushes one
-// "status" event whenever anything changes (broker connection, the relay's
-// retained state or station list), and render() redraws from it. Buttons only
-// send commands; the screen changes when the relay reports the new state, so
+// plain JS calls it directly and there is no npm or bundler. Go finds the
+// providers on the network, follows each one's state, and pushes one "status"
+// event whenever anything changes; render() redraws from it. Buttons only
+// send commands; the screen changes when a provider reports the new state, so
 // it always shows what the speakers are really doing.
 
 const $ = (id) => document.getElementById(id);
@@ -13,8 +13,7 @@ const el = {
     notice: $("notice"), stations: $("stations"), stationsEmpty: $("stationsEmpty"),
     conn: $("conn"), dot: $("dot"), connText: $("connText"),
     settingsBtn: $("settingsBtn"), aboutBtn: $("aboutBtn"),
-    settingsBack: $("settingsBack"), settingsForm: $("settingsForm"),
-    setBroker: $("setBroker"), setPort: $("setPort"), setUser: $("setUser"), setPassword: $("setPassword"),
+    settingsBack: $("settingsBack"), settingsForm: $("settingsForm"), setProviders: $("setProviders"),
     setSource: $("setSource"), setError: $("setError"), settingsCancel: $("settingsCancel"), settingsSave: $("settingsSave"),
     aboutBack: $("aboutBack"), aboutRows: $("aboutRows"), aboutClose: $("aboutClose"),
 };
@@ -24,7 +23,6 @@ const DEFAULT_MAX_VOLUME = 80;
 let status = null;          // the last status push
 let stationsKey = "";       // the station list the tiles were built from
 let sendError = "";         // the last failed command, shown until the next success
-let setupShown = false;     // opened Settings for needsSetup once already
 
 function app() {
     return window.go && window.go.main && window.go.main.App;
@@ -75,7 +73,7 @@ async function pumpVolume() {
     if (volPending !== null) setTimeout(pumpVolume, 150);
 }
 
-// --- rendering -------------------------------------------------------------
+// --- stations --------------------------------------------------------------
 
 function stationArt(id) {
     return "img/station-" + encodeURIComponent(id) + ".jpg";
@@ -88,46 +86,76 @@ function fallbackArt(name) {
     return div;
 }
 
-function buildStations(list) {
-    const key = JSON.stringify(list.map((s) => [s.id, s.name, s.description]));
+function stationTile(p, s) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "station";
+    b.dataset.key = p.key + "/" + s.id;
+    b.dataset.provider = p.key;
+
+    const img = document.createElement("img");
+    img.className = "station-art";
+    img.alt = "";
+    img.src = stationArt(s.id);
+    // No tile for a station added to a provider after this build: show a letter.
+    img.addEventListener("error", () => img.replaceWith(fallbackArt(s.name)), { once: true });
+
+    const text = document.createElement("div");
+    text.className = "station-text";
+    const name = document.createElement("div");
+    name.className = "station-name";
+    name.textContent = s.name;
+    const desc = document.createElement("div");
+    desc.className = "station-desc";
+    desc.textContent = s.description || "";
+    text.append(name, desc);
+
+    b.append(img, text);
+    b.addEventListener("click", () => call((a) => a.Play(p.key, s.id)));
+    return b;
+}
+
+// One group per provider, named after it ("Vega"), each with its own grid.
+// Rebuilt only when the providers or their stations change, not on every
+// state push, so tiles do not flicker or lose a press.
+function buildStations(providers) {
+    const withStations = providers.filter((p) => (p.stations || []).length);
+    const key = JSON.stringify(withStations.map((p) => [p.key, p.name, p.stations.map((s) => [s.id, s.name, s.description])]));
     if (key === stationsKey) return;
     stationsKey = key;
 
-    el.stations.querySelectorAll(".station").forEach((n) => n.remove());
-    el.stationsEmpty.hidden = list.length > 0;
+    el.stations.querySelectorAll(".provider").forEach((n) => n.remove());
+    el.stationsEmpty.hidden = withStations.length > 0;
 
-    for (const s of list) {
-        const b = document.createElement("button");
-        b.type = "button";
-        b.className = "station";
-        b.dataset.id = s.id;
-
-        const img = document.createElement("img");
-        img.className = "station-art";
-        img.alt = "";
-        img.src = stationArt(s.id);
-        // No tile for a station added on vega after this build: show a letter.
-        img.addEventListener("error", () => img.replaceWith(fallbackArt(s.name)), { once: true });
-
-        const text = document.createElement("div");
-        text.className = "station-text";
-        const name = document.createElement("div");
-        name.className = "station-name";
-        name.textContent = s.name;
-        const desc = document.createElement("div");
-        desc.className = "station-desc";
-        desc.textContent = s.description || "";
-        text.append(name, desc);
-
-        b.append(img, text);
-        b.addEventListener("click", () => call((a) => a.Play(s.id)));
-        el.stations.append(b);
+    for (const p of withStations) {
+        const group = document.createElement("section");
+        group.className = "provider";
+        group.dataset.provider = p.key;
+        const h = document.createElement("h3");
+        h.className = "provider-name";
+        const name = document.createElement("span");
+        name.textContent = p.name;
+        const state = document.createElement("span");
+        state.className = "provider-state";
+        h.append(name, state);
+        const grid = document.createElement("div");
+        grid.className = "station-grid";
+        for (const s of p.stations) grid.append(stationTile(p, s));
+        group.append(h, grid);
+        el.stations.append(group);
     }
 }
 
-function stationById(id) {
-    return ((status && status.stations) || []).find((s) => s.id === id);
+function stationByKey(key) {
+    if (!key || !status) return null;
+    const i = key.lastIndexOf("/");
+    const pkey = key.slice(0, i), id = key.slice(i + 1);
+    const p = (status.providers || []).find((x) => x.key === pkey);
+    const s = p && (p.stations || []).find((x) => x.id === id);
+    return s ? { provider: p, station: s } : null;
 }
+
+// --- rendering -------------------------------------------------------------
 
 function serviceName(svc) {
     switch (svc) {
@@ -149,27 +177,30 @@ function setConn(cls, text, title) {
 
 function render() {
     const s = status || {};
+    const providers = s.providers || [];
+    const up = providers.filter((p) => p.up);
     const st = s.state || null;
-    const relayUp = !!s.relayUp;
     const reachable = !!(st && st.reachable);
-    const live = !!s.connected && relayUp && reachable;
+    const live = up.length > 0 && reachable;
+    const output = s.output || "Front Speakers";
 
-    // Connection dot: broker, then relay, then speakers.
-    if (s.needsSetup) setConn("bad", "not set up", s.error);
-    else if (!s.connected) setConn("bad", "no broker", "Not connected to the MQTT broker");
-    else if (!relayUp) setConn("warn", s.relayKnown ? "Vega offline" : "waiting for Vega");
+    if (s.searching) setConn("warn", "searching…", "Looking for Ranger Radio providers on the network");
+    else if (!providers.length) setConn("bad", "no providers");
+    else if (!up.length) setConn("bad", "providers offline");
     else if (st && !reachable) setConn("warn", "speakers offline", st.error);
-    else setConn("ok", "connected");
+    else setConn("ok", up.length === 1 ? up[0].name : up.length + " providers",
+        up.map((p) => p.name + " · " + p.address).join("\n"));
 
-    buildStations(s.stations || []);
-    if (!(s.stations || []).length) {
-        el.stationsEmpty.textContent = s.connected
-            ? "Waiting for the station list from Vega…"
-            : "Connect to the broker to see the stations.";
+    buildStations(providers);
+    if (el.stationsEmpty.hidden === false) {
+        el.stationsEmpty.textContent = s.searching
+            ? "Looking for Ranger Radio stations on the network…"
+            : "No stations found. Ranger Radio looks for providers on the workshop network; you can also add one in Settings (⚙).";
     }
 
     // Now playing.
-    const ours = st && st.service === "webradio" && st.station ? stationById(st.station) : null;
+    const playingKey = st && st.service === "webradio" ? s.playing : "";
+    const ours = stationByKey(playingKey);
     const playing = st && st.status === "play";
     const paused = st && st.status === "pause";
     if (!st) {
@@ -177,12 +208,14 @@ function render() {
         el.nowSong.textContent = "";
         el.nowArt.src = "img/icon.png";
     } else if (ours) {
-        el.nowTitle.textContent = ours.name;
+        const name = ours.station.name;
+        el.nowTitle.textContent = name;
         // Volumio reports a web stream's station name as its artist; drop it
-        // rather than show "BFF.fm" twice.
-        const artist = st.artist && st.artist !== ours.name ? st.artist : "";
-        el.nowSong.textContent = [artist, st.title].filter(Boolean).join(" — ") || ours.description || "";
-        el.nowArt.src = stationArt(ours.id);
+        // rather than show it twice. While stopped, the title is the name too.
+        const artist = st.artist && st.artist !== name ? st.artist : "";
+        const title = st.title && st.title !== name ? st.title : "";
+        el.nowSong.textContent = [artist, title].filter(Boolean).join(" — ") || ours.station.description || "";
+        el.nowArt.src = stationArt(ours.station.id);
     } else if (st.status === "stop") {
         el.nowTitle.textContent = "Stopped";
         el.nowSong.textContent = "Pick a station below.";
@@ -192,15 +225,21 @@ function render() {
         el.nowSong.textContent = st.service === "webradio" ? (st.artist || "") : [st.artist, st.title].filter(Boolean).join(" — ");
         el.nowArt.src = "img/icon.png";
     }
-    el.nowLabel.textContent = "Front Speakers" + (playing ? " · playing" : paused ? " · paused" : "");
+    el.nowLabel.textContent = output + (playing ? " · playing" : paused ? " · paused" : "");
 
+    const upKeys = new Set(up.map((p) => p.key));
     el.stations.querySelectorAll(".station").forEach((b) => {
-        b.classList.toggle("playing", !!(ours && playing && b.dataset.id === ours.id));
-        b.disabled = !live;
+        b.classList.toggle("playing", !!(ours && playing && b.dataset.key === playingKey));
+        b.disabled = !reachable || !upKeys.has(b.dataset.provider);
+    });
+    el.stations.querySelectorAll(".provider").forEach((g) => {
+        const p = providers.find((x) => x.key === g.dataset.provider);
+        g.classList.toggle("down", !!p && !p.up);
+        g.querySelector(".provider-state").textContent = p && !p.up ? "offline" : "";
     });
 
     // Transport acts on the speakers whatever is playing. From stop, Play
-    // restarts the last station of ours, since Volumio cannot resume a stream.
+    // restarts the station that was loaded, since a stream cannot resume.
     if (playing) {
         el.playPause.textContent = "❚❚ Pause";
         el.playPause.disabled = !live;
@@ -209,7 +248,7 @@ function render() {
         el.playPause.disabled = !live;
     } else {
         el.playPause.textContent = "▶ Play";
-        el.playPause.disabled = !live || !ours;
+        el.playPause.disabled = !live || !ours || !upKeys.has(ours.provider.key);
     }
     el.stop.disabled = !live || !st || st.status === "stop";
 
@@ -224,28 +263,30 @@ function render() {
         el.volValue.textContent = "–";
     }
 
-    renderNotice(s, st);
+    renderNotice(s, st, providers, up, output);
 }
 
-function renderNotice(s, st) {
+function renderNotice(s, st, providers, up, output) {
     let msg = "", bad = false;
-    if (s.needsSetup) {
-        msg = "Ranger Radio needs the workshop's MQTT broker. Open Settings (⚙) to set it up.";
+    if (s.error) {
+        msg = "Settings could not be read: " + s.error;
         bad = true;
     } else if (sendError) {
-        msg = "Could not send that: " + sendError;
+        msg = "That didn't work: " + sendError;
         bad = true;
-    } else if (!s.connected) {
-        msg = "Can't reach the MQTT broker. It will keep trying.";
+    } else if (s.searching) {
+        msg = "";
+    } else if (!providers.length) {
+        msg = "No Ranger Radio providers found. Are you on the workshop network?" +
+            (s.mdnsError ? " (mDNS: " + s.mdnsError + ")" : "");
         bad = true;
-    } else if (s.relayKnown && !s.relayUp) {
-        msg = "Vega, which talks to the Front Speakers, is offline. The buttons will work again when it's back.";
-    } else if (!s.relayKnown) {
-        msg = "Waiting to hear from Vega, which talks to the Front Speakers…";
+    } else if (!up.length) {
+        msg = "The Ranger Radio providers (" + providers.map((p) => p.name).join(", ") + ") aren't answering. They'll reconnect when they're back.";
+        bad = true;
     } else if (st && !st.reachable) {
-        msg = "Vega can't reach the Front Speakers" + (st.error ? " (" + st.error + ")" : "") + ".";
+        msg = up.map((p) => p.name).join(", ") + " can't reach the " + output + (st.error ? " (" + st.error + ")" : "") + ".";
     } else if (st && st.status !== "stop" && st.service && st.service !== "webradio") {
-        msg = "Someone is playing " + serviceName(st.service) + " on the Front Speakers. Picking a station takes over.";
+        msg = "Someone is playing " + serviceName(st.service) + " on the " + output + ". Picking a station takes over.";
     }
     el.notice.textContent = msg;
     el.notice.hidden = !msg;
@@ -255,10 +296,6 @@ function renderNotice(s, st) {
 function applyStatus(s) {
     status = s;
     render();
-    if (s && s.needsSetup && !setupShown) {
-        setupShown = true;
-        openSettings();
-    }
 }
 
 async function fetchStatus() {
@@ -276,7 +313,8 @@ function playPause() {
     if (!st) return;
     if (st.status === "play") return call((a) => a.Pause());
     if (st.status === "pause") return call((a) => a.Resume());
-    if (st.station) return call((a) => a.Play(st.station));
+    const ours = stationByKey(status.playing);
+    if (ours) return call((a) => a.Play(ours.provider.key, ours.station.id));
 }
 
 // --- settings --------------------------------------------------------------
@@ -291,20 +329,18 @@ async function openSettings() {
     if (!a) return;
     let cfg = {};
     try { cfg = await a.GetSettings(); } catch (e) { /* show blanks */ }
-    el.setBroker.value = cfg.broker || "";
-    el.setPort.value = cfg.port || "1883";
-    el.setUser.value = cfg.user || "";
-    el.setPassword.value = "";
-    el.setPassword.placeholder = cfg.hasPassword ? "unchanged" : "";
-    el.setSource.textContent = cfg.source ? "Currently from " + cfg.source + "." : "";
-    showSetError(status && status.needsSetup ? status.error : "");
+    el.setProviders.value = cfg.providers || "";
+    const found = ((status && status.providers) || []).filter((p) => p.source === "mdns");
+    el.setSource.textContent = found.length
+        ? "Found on the network: " + found.map((p) => p.name + " (" + p.address.replace(/^https?:\/\//, "") + ")").join(", ") + "."
+        : "";
+    showSetError("");
     el.settingsBack.hidden = false;
-    el.setBroker.focus();
+    el.setProviders.focus();
 }
 
 function closeSettings() {
     el.settingsBack.hidden = true;
-    el.setPassword.value = "";
 }
 
 async function saveSettings(e) {
@@ -313,7 +349,7 @@ async function saveSettings(e) {
     if (!a) return;
     el.settingsSave.disabled = true;
     try {
-        await a.SaveSettings(el.setBroker.value.trim(), el.setPort.value.trim(), el.setUser.value.trim(), el.setPassword.value);
+        await a.SaveSettings(el.setProviders.value);
         closeSettings();
         fetchStatus();
     } catch (err) {
@@ -330,6 +366,9 @@ async function showAbout() {
     if (!a) return;
     let rows = [];
     try { rows = await a.GetAbout(); } catch (e) { rows = [{ label: "Version", value: "unavailable" }]; }
+    for (const p of ((status && status.providers) || [])) {
+        rows.push({ label: p.name, value: (p.up ? "" : "offline · ") + p.address.replace(/^https?:\/\//, "") + (p.version ? " · " + p.version : "") });
+    }
     el.aboutRows.innerHTML = "";
     for (const row of rows) {
         const dt = document.createElement("dt");
@@ -387,8 +426,11 @@ document.addEventListener("keydown", (e) => {
     }
     await fetchStatus();
 
-    // Ask the relay for a fresh state when someone comes back to the panel.
-    const wake = () => { if (!document.hidden && status && status.connected) a.Refresh().catch(() => {}); };
+    // Look for providers again when someone comes back to a panel that has
+    // none, rather than waiting for the next scheduled browse.
+    const wake = () => {
+        if (!document.hidden && status && !(status.providers || []).some((p) => p.up)) a.Refresh();
+    };
     document.addEventListener("visibilitychange", wake);
     window.addEventListener("focus", wake);
 })();

@@ -13,7 +13,7 @@
             <h1>Ranger Radio</h1>
         </div>
         <div class="bar-right">
-            <div class="conn" id="conn" title=""><span class="dot" id="dot"></span><span id="connText">connecting…</span></div>
+            <div class="conn" id="conn" title=""><span class="dot" id="dot"></span><span id="connText">searching…</span></div>
             <button type="button" id="settingsBtn" class="round" aria-label="Settings" title="Settings">⚙</button>
             <button type="button" id="aboutBtn" class="round" aria-label="About Ranger Radio" title="About">i</button>
         </div>
@@ -48,18 +48,15 @@
 
         <h2 class="section-title">Stations</h2>
         <section class="stations" id="stations">
-            <p class="empty" id="stationsEmpty">Waiting for the station list from Vega…</p>
+            <p class="empty" id="stationsEmpty">Looking for Ranger Radio stations on the network…</p>
         </section>
     </main>
 
     <div id="settingsBack" class="modal-back" hidden>
         <form class="modal" id="settingsForm" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
             <h2 id="settingsTitle">Settings</h2>
-            <p class="hint">The workshop's MQTT broker. Ask a workshop admin for these.</p>
-            <label>Broker <input id="setBroker" autocomplete="off" required placeholder="192.168.x.x"></label>
-            <label>Port <input id="setPort" inputmode="numeric" placeholder="1883"></label>
-            <label>User <input id="setUser" autocomplete="off"></label>
-            <label>Password <input id="setPassword" type="password" autocomplete="off"></label>
+            <p class="hint">Ranger Radio finds stations on the workshop network by itself. If yours doesn't (over a VPN, say), add a provider's address here: one per line, like <b>vega.local</b> or <b>192.168.89.223:8765</b>.</p>
+            <label>Extra providers <textarea id="setProviders" rows="3" autocomplete="off" spellcheck="false" placeholder="vega.local"></textarea></label>
             <p class="hint" id="setSource"></p>
             <p class="form-error" id="setError" hidden></p>
             <div class="modal-actions">

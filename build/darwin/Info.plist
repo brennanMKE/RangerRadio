@@ -21,6 +21,14 @@
         <string>10.13.0</string>
         <key>NSHighResolutionCapable</key>
         <string>true</string>
+        <!-- Ranger Radio finds its providers with Bonjour and talks to them
+             on the local network; without these, macOS 15+ blocks both. -->
+        <key>NSLocalNetworkUsageDescription</key>
+        <string>Ranger Radio looks for radio station providers on your local network, such as the workshop's Front Speakers.</string>
+        <key>NSBonjourServices</key>
+        <array>
+            <string>_rangerradio._tcp</string>
+        </array>
         <key>NSHumanReadableCopyright</key>
         <string>{{.Info.Copyright}}</string>
         {{if .Info.FileAssociations}}

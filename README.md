@@ -4,62 +4,93 @@ A Wails desktop app for picking a Bay Area radio station and playing it on
 Sequoia Fabrica's Front Speakers. Big station tiles, play/pause/stop and a
 volume slider, made for the workstation Pis' touch displays.
 
-It runs on Raspberry Pi 3B (Raspberry Pi OS 13 trixie, arm64, labwc). It also
-runs on macOS as a native `.app`, and Windows builds are planned.
+It runs on Raspberry Pi (Raspberry Pi OS 13 trixie, arm64, labwc), macOS and
+Windows. It needs no setup: it finds the stations on the network by itself.
 
 ## How it fits together
 
 ```
- Ranger Radio panels                 vega (Pi Zero W)             Front Speakers
- (greenpi, rainbowpi, Macs)  MQTT    ranger-radio-relay    HTTP    Volumio 3
- ───────────────────────── ───────▶ ──────────────────── ───────▶ (192.168.88.32)
-        radio/cmd                    owns stations.json            fetches the
-   ◀─── radio/state, radio/stations, radio/relay (retained)        stream itself
+ Ranger Radio panels            providers (Pi Zero W)            Front Speakers
+ (greenpi, rainbowpi,   HTTP    Vega:      BFF.fm, KALX    HTTP   Volumio 3
+  Macs, Windows)       ──────▶  Rigel:     KCSM, Groove   ──────▶ (192.168.88.32)
+                       ◀──────  Bellatrix: Fluid, Drone           fetches the
+   found over mDNS      SSE     Zone                              stream itself
 ```
 
-- **The panel** (`main.go`, `app.go`, `frontend/dist`) only talks MQTT. It
-  publishes commands and draws whatever the relay reports, so it always shows
-  what the speakers are really doing. That includes someone else's AirPlay.
-- **The relay** (`cmd/ranger-radio-relay`) is the only thing that talks to
-  Volumio. It holds the station list, limits the volume (`MAX_VOLUME`, default
-  80) and republishes the speakers' state when it changes. It does not stream
-  audio itself: Volumio fetches the stream directly.
+- **Providers** (`cmd/ranger-radio-provider`) each offer a few stations and
+  are the only things that talk to Volumio. A provider limits the volume
+  (`MAX_VOLUME`, default 80), turns the volume down before starting a station
+  if someone left it loud, and pushes the speakers' state when it changes. It
+  does not stream audio: Volumio fetches each stream itself.
+- **The panel** (`main.go`, `app.go`, `providers.go`, `frontend/dist`) finds
+  providers over mDNS, shows their stations grouped by provider, and sends
+  each command to the right one: Play to the provider that owns the station,
+  and Pause, Stop and volume to the provider whose station is playing.
 - **The contract** (`radio/protocol.go`) is imported by both, so a renamed
   field breaks the build instead of failing silently.
 
-| Topic            | Direction       | Payload                                      | Retained |
-|------------------|-----------------|----------------------------------------------|----------|
-| `radio/cmd`      | panel → relay   | `{"action":"play","station":"bff"}` etc.     | never    |
-| `radio/state`    | relay → panels  | status, service, station, title, volume…     | yes      |
-| `radio/stations` | relay → panels  | `[{"id","name","description","uri"}]`        | yes      |
-| `radio/relay`    | relay → panels  | `online` / `offline` (also the relay's LWT)  | yes      |
+Several providers can drive the same speakers. They all report the same
+Volumio state, including the stream that's loaded (`uri`), so every panel
+shows which station is playing, whoever offers it. If someone is AirPlaying,
+the panel says so, and picking a station takes over.
 
-Actions: `play {station}`, `pause`, `resume`, `stop`, `volume {0-100}`, `status`.
+### Discovery
+
+Each provider Pi advertises `_rangerradio._tcp` on port 8765 with avahi (see
+`deploy/ranger-radio.service.xml`). TXT records:
+
+| Key         | Example                                         |
+|-------------|-------------------------------------------------|
+| `url`       | `http://vega.local:8765`                        |
+| `api`       | `1`                                             |
+| `name`      | `Vega`                                          |
+| `output`    | `Front Speakers`                                |
+| `output_id` | `192.168.88.32`                                 |
+| `repo`      | `https://github.com/brennanMKE/RangerRadio`     |
+| `releases`  | `https://github.com/brennanMKE/RangerRadio/releases` |
+
+The panel connects to the address mDNS resolves, falling back to `url`. On a
+network where multicast doesn't reach (a VPN, say), add a provider's address in
+Settings (⚙). `RANGER_RADIO_PROVIDERS=host:port,...` does the same from the
+environment, and `RANGER_RADIO_MDNS=off` turns discovery off.
+
+### Provider API
+
+| Request                  | Answer                                              |
+|--------------------------|-----------------------------------------------------|
+| `GET /api/info`          | `{name, version, repo, output:{name, id}}`          |
+| `GET /api/stations`      | this provider's stations                            |
+| `GET /api/state`         | the speakers: status, service, station, uri, title, volume… |
+| `GET /api/events`        | Server-Sent Events: the state on every change       |
+| `POST /api/play`         | `{"station":"bff"}`                                 |
+| `POST /api/pause`, `/api/resume`, `/api/stop` |                                |
+| `POST /api/volume`       | `{"volume":40}` (0–100, held to `MAX_VOLUME`)       |
+| `GET /healthz`           | `ok`                                                |
+
+A POST answers with the new state, or an error status with `{"error": "..."}`.
+The API has no authentication. Anyone on the LAN can already control Volumio
+directly, so this adds no new exposure.
 
 ## Stations
 
-The station list lives on vega, in `/etc/ranger-radio/stations.json` (source:
-`deploy/stations.json`). To add a station, edit that file and restart the
-relay. The panels don't need a rebuild. A tile image is
-`frontend/dist/img/station-<id>.jpg`. A station without one shows its initial.
+Each provider reads its own `/etc/ranger-radio/stations.json` (the full list
+is in `deploy/stations.json`). To add a station, edit a provider's file and
+restart it; the panels pick it up without a rebuild. Station ids must be unique
+across providers. A tile image is `frontend/dist/img/station-<id>.jpg`; a
+station without one shows its initial.
 
-## Panel configuration
+## Provider configuration
 
-The panel looks for the broker in these places, in order:
+Environment (on a Pi: `/etc/ranger-radio/provider.env`):
 
-1. `<UserConfigDir>/RangerRadio/config.json`, which the Settings dialog writes
-   (mode 0600). On macOS that is `~/Library/Application Support/RangerRadio/`.
-2. `~/.config/glowkitchen/glow.conf` (`BROKER`, `PORT`, `MQTT_USER`,
-   `MQTT_PASSWORD`), which already exists on the Pis for Glow Panel.
-3. Environment overrides: `MQTT_BROKER`, `MQTT_PORT`, `MQTT_USER`, `MQTT_PASSWORD`.
-
-With no broker set, the app opens Settings when it starts.
-
-## Relay configuration
-
-Environment (on vega: `/etc/ranger-radio/relay.env`, mode 0600):
-`MQTT_BROKER`, `MQTT_PORT`, `MQTT_USER`, `MQTT_PASSWORD`, `VOLUMIO_URL` (use
-the IP: mDNS doesn't cross the 88/89 subnets), `STATIONS_FILE`, `MAX_VOLUME`.
+| Variable        | Default                              |
+|-----------------|--------------------------------------|
+| `LISTEN`        | `:8765`                              |
+| `NAME`          | the host name, capitalized: `Vega`   |
+| `VOLUMIO_URL`   | `http://frontspeakers.local`. Use the IP: mDNS names don't resolve across the 88/89 subnets for plain HTTP clients |
+| `OUTPUT_NAME`   | `Front Speakers`                     |
+| `STATIONS_FILE` | `/etc/ranger-radio/stations.json`    |
+| `MAX_VOLUME`    | `80`                                 |
 
 ## Building
 
@@ -71,16 +102,22 @@ export data. The scripts set `GOTOOLCHAIN=go1.25.5`.
 ./build-mac.sh --run      # ...and launch it
 ./build-on-pi.sh          # on a Pi: build/bin/rangerradio (needs webkit2gtk-4.1)
 
-# the relay, for vega (Pi Zero W, armv6)
+# the provider, for a Pi Zero W (armv6)
 CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags "-s -w" \
-  -o build/bin/ranger-radio-relay-linux-armv6 ./cmd/ranger-radio-relay
+  -o build/bin/ranger-radio-provider-linux-armv6 ./cmd/ranger-radio-provider
 
 go vet ./... && go test ./...
 ```
 
-The Pis are deployed from the workshop's pi-fleet Ansible repo: the `apps`
-role builds and installs the panel on greenpi and rainbowpi, and installs the
-relay on vega.
+## Releases
+
+Pushing a tag `vX.Y.Z` that matches `productVersion` in `wails.json` runs
+`.github/workflows/release.yml`. It builds the app for macOS (universal),
+Windows (amd64) and Linux arm64, builds the provider for armv6 and arm64, and
+publishes them as a GitHub release with `SHA256SUMS`. The Mac and Windows
+builds aren't signed, so macOS and Windows warn the first time they're opened.
+
+The Pis are deployed from the workshop's pi-fleet Ansible repo.
 
 ## License
 

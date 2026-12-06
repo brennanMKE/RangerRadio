@@ -270,12 +270,30 @@ input[type="range"]:disabled { opacity: 0.4; }
 }
 
 .stations {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+}
+
+.provider-name {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin: 0 0 8px;
+    font-family: Georgia, "Times New Roman", serif;
+    font-size: 19px;
+    font-weight: 700;
+}
+.provider-state { font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600; color: var(--bad); }
+.provider.down .station-grid { opacity: 0.55; }
+
+.station-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
     gap: 12px;
 }
 
-.empty { grid-column: 1 / -1; color: var(--muted); margin: 8px 0; }
+.empty { color: var(--muted); margin: 8px 0; line-height: 1.4; }
 
 .station {
     display: flex;
@@ -370,7 +388,7 @@ input[type="range"]:disabled { opacity: 0.4; }
     color: var(--muted);
 }
 
-.modal input {
+.modal input, .modal textarea {
     height: 48px;
     padding: 0 12px;
     border: 1px solid var(--edge);
@@ -382,6 +400,7 @@ input[type="range"]:disabled { opacity: 0.4; }
     -webkit-user-select: text;
     user-select: text;
 }
+.modal textarea { height: auto; padding: 10px 12px; resize: vertical; line-height: 1.4; }
 
 .form-error { margin: 0; color: var(--bad); font-size: 15px; }
 

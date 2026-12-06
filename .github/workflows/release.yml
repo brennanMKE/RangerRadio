@@ -1,5 +1,5 @@
 # Builds Ranger Radio for macOS, Windows and Linux arm64 (the workstation
-# Pis), plus the relay for vega, and attaches them to a GitHub release.
+# Pis), plus the provider for the radio Pis, and attaches them to a GitHub release.
 #
 # Push a tag that matches wails.json's productVersion to publish:
 #   git tag v0.1.0 && git push origin v0.1.0
@@ -39,7 +39,7 @@ jobs:
             echo "::error::tag $GITHUB_REF_NAME does not match wails.json productVersion $version"
             exit 1
           fi
-      - name: Vet and test (the relay and protocol need no webkit)
+      - name: Vet and test (the provider and protocol need no webkit)
         run: |
           go vet ./radio/... ./cmd/...
           go test ./radio/... ./cmd/...
@@ -108,28 +108,35 @@ jobs:
           name: ${{ matrix.name }}
           path: dist/*
 
-  relay:
+  provider:
     needs: check
     runs-on: ubuntu-latest
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
         with:
           go-version: ${{ env.GO_VERSION }}
-      - name: Build the relay for vega (Pi Zero W, armv6)
+      - name: Build the provider (Pi Zero W armv6, and arm64 for a Pi 3/4/5)
         run: |
           mkdir -p dist
-          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags "-s -w" \
-            -o dist/ranger-radio-relay-linux-armv6 ./cmd/ranger-radio-relay
-          cp deploy/stations.json dist/stations.json
+          for t in arm:6:armv6 arm64::arm64; do
+            IFS=: read -r arch arm name <<< "$t"
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch GOARM=$arm go build -trimpath \
+              -ldflags "-s -w -X main.version=$VERSION" \
+              -o "dist/ranger-radio-provider-linux-$name" ./cmd/ranger-radio-provider
+          done
+          cp deploy/stations.json dist/stations.example.json
+          cp deploy/ranger-radio.service.xml dist/ranger-radio.service.xml
       - uses: actions/upload-artifact@v4
         with:
-          name: relay
+          name: provider
           path: dist/*
 
   publish:
     if: github.ref_type == 'tag'
-    needs: [check, build, relay]
+    needs: [check, build, provider]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4

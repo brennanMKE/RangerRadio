@@ -1,18 +1,25 @@
-// Package radio is the MQTT contract between Ranger Radio (the panel on the
-// workstation Pis) and ranger-radio-relay (the service on vega that drives the
-// Volumio box behind Front Speakers). Both sides import it, so a field renamed
-// here is renamed on both ends at compile time.
+// Package radio is the contract between Ranger Radio (the panel) and
+// ranger-radio-provider (the small HTTP service on a workshop Pi that offers a
+// few stations and drives the Volumio box behind Front Speakers). Both sides
+// import it, so a field renamed here is renamed on both ends at compile time.
 //
-// Topics:
+// Providers are found over mDNS (DNS-SD) as ServiceType. Each one advertises
+// TXT records (see the TXT* keys) and serves this API:
 //
-//	radio/cmd       panel -> relay   Command JSON, never retained
-//	radio/state     relay -> panels  State JSON, retained
-//	radio/stations  relay -> panels  []Station JSON, retained
-//	radio/relay     relay -> panels  "online" / "offline", retained (the
-//	                                 relay's MQTT will message sets "offline")
+//	GET  /api/info      Info
+//	GET  /api/stations  []Station, this provider's own stations only
+//	GET  /api/state     State, Volumio's view of the speakers
+//	GET  /api/events    text/event-stream: "data: <State>" on every change
+//	POST /api/play      PlayRequest
+//	POST /api/pause, /api/resume, /api/stop
+//	POST /api/volume    VolumeRequest
+//	GET  /healthz       "ok"
 //
-// The relay owns the station list. Panels show whatever it publishes, so adding
-// a station is an edit to vega's stations.json, not a new panel build.
+// A POST answers 200 with the new State, or an error status with ErrorBody.
+//
+// Several providers may drive the same speakers, each offering different
+// stations. They all report the same Volumio state; State.URI lets a panel
+// tell which station is playing even when it belongs to another provider.
 package radio
 
 import (
@@ -22,84 +29,93 @@ import (
 )
 
 const (
-	TopicCmd      = "radio/cmd"
-	TopicState    = "radio/state"
-	TopicStations = "radio/stations"
-	TopicRelay    = "radio/relay"
+	ServiceType = "_rangerradio._tcp"
+	DefaultPort = 8765
+	APIVersion  = "1"
 
-	RelayOnline  = "online"
-	RelayOffline = "offline"
+	PathInfo     = "/api/info"
+	PathStations = "/api/stations"
+	PathState    = "/api/state"
+	PathEvents   = "/api/events"
+	PathPlay     = "/api/play"
+	PathPause    = "/api/pause"
+	PathResume   = "/api/resume"
+	PathStop     = "/api/stop"
+	PathVolume   = "/api/volume"
+	PathHealth   = "/healthz"
+
+	// TXT record keys a provider advertises.
+	TXTURL      = "url"       // http://vega.local:8765
+	TXTAPI      = "api"       // APIVersion
+	TXTName     = "name"      // "Vega"
+	TXTOutput   = "output"    // "Front Speakers"
+	TXTOutputID = "output_id" // the Volumio box's address, groups providers by speakers
+	TXTRepo     = "repo"      // https://github.com/brennanMKE/RangerRadio
+	TXTReleases = "releases"  // .../releases
 )
 
-// Actions a Command can carry.
-const (
-	ActionPlay   = "play"   // start Station from the top
-	ActionPause  = "pause"  // pause whatever is playing
-	ActionResume = "resume" // resume after a pause
-	ActionStop   = "stop"   // stop whatever is playing
-	ActionVolume = "volume" // set Volume, 0-100
-	ActionStatus = "status" // ask the relay to republish State; changes nothing
-)
-
-// Command is what the panel publishes on radio/cmd.
-type Command struct {
-	Action  string `json:"action"`
-	Station string `json:"station,omitempty"` // Station.ID, for play
-	Volume  *int   `json:"volume,omitempty"`  // for volume
-	From    string `json:"from,omitempty"`    // which panel sent it, for the relay's log
+// Info describes a provider.
+type Info struct {
+	Name    string `json:"name"`    // "Vega"
+	Version string `json:"version"` // the provider's build
+	Repo    string `json:"repo"`
+	Output  Output `json:"output"`
 }
 
-// Validate rejects a command the relay must not act on.
-func (c Command) Validate() error {
-	switch c.Action {
-	case ActionPause, ActionResume, ActionStop, ActionStatus:
-		return nil
-	case ActionPlay:
-		if strings.TrimSpace(c.Station) == "" {
-			return fmt.Errorf("play needs a station")
-		}
-		return nil
-	case ActionVolume:
-		if c.Volume == nil {
-			return fmt.Errorf("volume needs a value")
-		}
-		if *c.Volume < 0 || *c.Volume > 100 {
-			return fmt.Errorf("volume %d is outside 0-100", *c.Volume)
-		}
-		return nil
-	}
-	return fmt.Errorf("unknown action %q", c.Action)
+// Output is the speakers a provider plays to.
+type Output struct {
+	Name string `json:"name"` // "Front Speakers"
+	ID   string `json:"id"`   // stable across providers: the Volumio address
 }
 
-// Station is one entry in the relay's stations.json.
+// Station is one entry in a provider's stations.json.
 type Station struct {
-	ID          string `json:"id"`   // short and stable: "bff"; also picks the panel's tile image
+	ID          string `json:"id"`   // short, stable and unique across providers; picks the tile image
 	Name        string `json:"name"` // "BFF.fm"
 	Description string `json:"description"`
 	URI         string `json:"uri"` // the stream URL Volumio plays
 }
 
-// State is what the relay publishes on radio/state. It describes the Volumio
-// box as a whole, not only the radio: if someone is AirPlaying, Service says
-// so and Station is empty, and the panel shows that rather than pretending.
+// State is the speakers as a whole, not only the radio: if someone is
+// AirPlaying, Service says so and Station is empty.
 type State struct {
 	Status    string `json:"status"`  // "play", "pause" or "stop"
 	Service   string `json:"service"` // Volumio's: "webradio", "airplay_emulation", "mpd"...
-	Station   string `json:"station"` // Station.ID when one of ours is loaded, else ""
+	Station   string `json:"station"` // Station.ID when one of this provider's is loaded, else ""
+	URI       string `json:"uri"`     // what Volumio has loaded, matched against every provider's stations
 	Title     string `json:"title"`   // the stream's current song, when it sends one
 	Artist    string `json:"artist"`
 	Volume    int    `json:"volume"`
-	MaxVolume int    `json:"maxVolume"` // the relay's ceiling; the panel's slider stops here
-	Reachable bool   `json:"reachable"` // false when the relay cannot reach Volumio
+	MaxVolume int    `json:"maxVolume"` // the provider's ceiling; the panel's slider stops here
+	Reachable bool   `json:"reachable"` // false when the provider cannot reach Volumio
 	Error     string `json:"error,omitempty"`
 	Updated   int64  `json:"updated"` // unix seconds
 }
 
 // Same reports whether two states would look identical on the panel, ignoring
-// the timestamp, so the relay only republishes on a real change.
+// the timestamp, so a provider only pushes a real change.
 func (s State) Same(o State) bool {
 	s.Updated, o.Updated = 0, 0
 	return s == o
+}
+
+type PlayRequest struct {
+	Station string `json:"station"`
+}
+
+type VolumeRequest struct {
+	Volume int `json:"volume"`
+}
+
+func (v VolumeRequest) Validate() error {
+	if v.Volume < 0 || v.Volume > 100 {
+		return fmt.Errorf("volume %d is outside 0-100", v.Volume)
+	}
+	return nil
+}
+
+type ErrorBody struct {
+	Error string `json:"error"`
 }
 
 // ParseStations reads stations.json and rejects duplicates and blanks, which
@@ -123,4 +139,17 @@ func ParseStations(raw []byte) ([]Station, error) {
 		seen[s.ID] = true
 	}
 	return list, nil
+}
+
+// ParseTXT turns DNS-SD TXT strings ("key=value") into a map. A bare key maps
+// to "".
+func ParseTXT(txt []string) map[string]string {
+	m := make(map[string]string, len(txt))
+	for _, kv := range txt {
+		k, v, _ := strings.Cut(kv, "=")
+		if k != "" {
+			m[strings.ToLower(k)] = v
+		}
+	}
+	return m
 }

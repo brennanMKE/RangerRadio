@@ -1,0 +1,18 @@
+<?xml version="1.0" standalone='no'?>
+<!DOCTYPE service-group SYSTEM "avahi-service.dtd">
+<!-- /etc/avahi/services/ranger-radio.service on each provider Pi. %h is the
+     host name; pi-fleet fills in name= with its proper form ("Vega"). -->
+<service-group>
+  <name replace-wildcards="yes">Ranger Radio on %h</name>
+  <service>
+    <type>_rangerradio._tcp</type>
+    <port>8765</port>
+    <txt-record>api=1</txt-record>
+    <txt-record>url=http://vega.local:8765</txt-record>
+    <txt-record>name=Vega</txt-record>
+    <txt-record>output=Front Speakers</txt-record>
+    <txt-record>output_id=192.168.88.32</txt-record>
+    <txt-record>repo=https://github.com/brennanMKE/RangerRadio</txt-record>
+    <txt-record>releases=https://github.com/brennanMKE/RangerRadio/releases</txt-record>
+  </service>
+</service-group>

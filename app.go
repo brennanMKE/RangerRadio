@@ -2,44 +2,47 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log"
 	"os"
+	"sort"
 	"sync"
 	"time"
 
-	mqtt "github.com/eclipse/paho.mqtt.golang"
 	wailsruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"rangerradio/radio"
 )
 
-// The panel is event driven. The relay on vega publishes the station list and
-// the speakers' state (both retained, so a panel that starts up sees them at
-// once), the broker pushes them here, and this pushes one "status" event to
-// the page. Buttons publish a Command on radio/cmd. There is no polling.
+// The panel is event driven. Providers are found over mDNS (and any listed in
+// Settings); each one's event stream pushes the speakers' state here, and
+// every change becomes one "status" event to the page. Buttons POST to the
+// provider that owns the station, or for pause/stop/volume to the provider
+// whose station is playing.
 type App struct {
-	ctx  context.Context
-	from string // this panel's name in the relay's log
+	ctx     context.Context
+	cancel  context.CancelFunc
+	run     context.Context // lives until shutdown; providers and discovery run under it
+	from    string          // this panel's name in the providers' logs
+	started time.Time
 
-	mu       sync.Mutex
-	cfg      *Config
-	cfgErr   string
-	client   mqtt.Client
-	stations []radio.Station
-	state    *radio.State
-	relay    string // radio.RelayOnline / RelayOffline / "" (never heard)
+	mu        sync.Mutex
+	cfg       *Config
+	cfgErr    string
+	providers map[string]*provider
+	browsed   bool   // one mDNS browse has finished
+	mdnsErr   string // the last browse failure, if any
 }
 
 func NewApp() *App {
 	host, _ := os.Hostname()
-	return &App{from: "ranger-radio@" + host}
+	return &App{from: "Ranger Radio@" + host, providers: map[string]*provider{}}
 }
 
 func (a *App) startup(ctx context.Context) {
 	a.ctx = ctx
+	a.started = time.Now()
 	cfg, err := LoadConfig()
 	a.mu.Lock()
 	a.cfg = cfg
@@ -48,95 +51,36 @@ func (a *App) startup(ctx context.Context) {
 		log.Printf("config: %v", err)
 	}
 	a.mu.Unlock()
-	if err == nil {
-		a.connect(cfg)
+
+	var run context.Context
+	run, a.cancel = context.WithCancel(context.Background())
+	a.addListed(run)
+	if mdnsEnabled() {
+		go a.discover(run)
+	} else {
+		a.mu.Lock()
+		a.browsed = true
+		a.mu.Unlock()
 	}
+	a.run = run
 }
 
 func (a *App) shutdown(context.Context) {
-	a.mu.Lock()
-	c := a.client
-	a.mu.Unlock()
-	if c != nil && c.IsConnected() {
-		c.Disconnect(250)
+	if a.cancel != nil {
+		a.cancel()
 	}
 }
 
-// connect replaces any existing connection, so saving new settings takes
-// effect without a restart.
-func (a *App) connect(cfg *Config) {
+// addListed starts the providers from Settings and the environment.
+func (a *App) addListed(ctx context.Context) {
 	a.mu.Lock()
-	old := a.client
-	a.client = nil
+	list := append([]string(nil), a.cfg.Providers...)
 	a.mu.Unlock()
-	if old != nil {
-		old.Disconnect(100)
-	}
-
-	opts := mqtt.NewClientOptions().
-		AddBroker(fmt.Sprintf("tcp://%s:%s", cfg.Broker, cfg.Port)).
-		SetClientID(fmt.Sprintf("rangerradio-%d", time.Now().UnixNano())).
-		SetUsername(cfg.User).
-		SetPassword(cfg.Password).
-		SetAutoReconnect(true).
-		SetConnectRetry(true).
-		SetConnectRetryInterval(5 * time.Second).
-		SetConnectTimeout(10 * time.Second)
-
-	// Re-subscribe on every reconnect: the retained messages are replayed on
-	// each subscribe, which is what refreshes a panel after a broker restart.
-	opts.OnConnect = func(c mqtt.Client) {
-		for topic, h := range map[string]mqtt.MessageHandler{
-			radio.TopicStations: a.onStations,
-			radio.TopicState:    a.onState,
-			radio.TopicRelay:    a.onRelay,
-		} {
-			if tok := c.Subscribe(topic, 1, h); tok.Wait() && tok.Error() != nil {
-				log.Printf("subscribe %s: %v", topic, tok.Error())
-			}
+	for _, base := range append(list, envProviders()...) {
+		if n, err := normalizeProvider(base); err == nil {
+			a.addProvider(ctx, "url:"+n, "settings", n)
 		}
-		a.emit()
 	}
-	opts.OnConnectionLost = func(_ mqtt.Client, err error) {
-		log.Printf("mqtt connection lost: %v", err)
-		a.emit()
-	}
-
-	c := mqtt.NewClient(opts)
-	a.mu.Lock()
-	a.client = c
-	a.mu.Unlock()
-	c.Connect() // paho keeps retrying in the background; the dot shows progress
-}
-
-func (a *App) onStations(_ mqtt.Client, m mqtt.Message) {
-	list, err := radio.ParseStations(m.Payload())
-	if err != nil {
-		log.Printf("bad station list from the relay: %v", err)
-		return
-	}
-	a.mu.Lock()
-	a.stations = list
-	a.mu.Unlock()
-	a.emit()
-}
-
-func (a *App) onState(_ mqtt.Client, m mqtt.Message) {
-	var st radio.State
-	if err := json.Unmarshal(m.Payload(), &st); err != nil {
-		return
-	}
-	a.mu.Lock()
-	a.state = &st
-	a.mu.Unlock()
-	a.emit()
-}
-
-func (a *App) onRelay(_ mqtt.Client, m mqtt.Message) {
-	a.mu.Lock()
-	a.relay = string(m.Payload())
-	a.mu.Unlock()
-	a.emit()
 }
 
 func (a *App) emit() {
@@ -145,108 +89,213 @@ func (a *App) emit() {
 	}
 }
 
-// --- bound to the frontend ---------------------------------------------------
+// --- what the page renders --------------------------------------------------
 
-// Status is everything the page renders.
+type ProviderView struct {
+	Key      string          `json:"key"`
+	Name     string          `json:"name"`
+	Output   string          `json:"output"`
+	Address  string          `json:"address"`
+	Source   string          `json:"source"`
+	Version  string          `json:"version"`
+	Up       bool            `json:"up"`
+	Error    string          `json:"error"`
+	Stations []radio.Station `json:"stations"`
+}
+
 type Status struct {
-	Connected  bool            `json:"connected"`  // to the MQTT broker
-	RelayKnown bool            `json:"relayKnown"` // heard from vega at all
-	RelayUp    bool            `json:"relayUp"`
-	NeedsSetup bool            `json:"needsSetup"`
-	Error      string          `json:"error"`
-	Stations   []radio.Station `json:"stations"`
-	State      *radio.State    `json:"state"`
+	Searching bool           `json:"searching"` // no providers yet and the first browse is still running
+	Providers []ProviderView `json:"providers"`
+	State     *radio.State   `json:"state"`   // the speakers, from the freshest provider
+	Playing   string         `json:"playing"` // provider key + "/" + station id, when one of ours is loaded
+	Output    string         `json:"output"`  // "Front Speakers"
+	Error     string         `json:"error"`
+	MDNSError string         `json:"mdnsError"`
 }
 
 func (a *App) GetStatus() Status {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := Status{
-		Connected:  a.client != nil && a.client.IsConnected(),
-		RelayKnown: a.relay != "",
-		RelayUp:    a.relay == radio.RelayOnline,
-		Error:      a.cfgErr,
-		NeedsSetup: a.cfgErr != "",
-		Stations:   a.stations,
-		State:      a.state,
+	s := Status{Error: a.cfgErr, MDNSError: a.mdnsErr}
+	s.Searching = !a.browsed && len(a.providers) == 0
+
+	for _, p := range a.providers {
+		name := p.info.Name
+		if name == "" {
+			name = p.base
+		}
+		s.Providers = append(s.Providers, ProviderView{
+			Key: p.key, Name: name, Output: p.info.Output.Name, Address: p.base, Source: p.source,
+			Version: p.info.Version, Up: p.up, Error: p.err, Stations: p.stations,
+		})
+	}
+	sort.Slice(s.Providers, func(i, j int) bool { return s.Providers[i].Name < s.Providers[j].Name })
+
+	if p := a.freshest(); p != nil {
+		st := *p.state
+		s.State = &st
+		s.Output = p.info.Output.Name
+		if owner, id := a.owner(st.URI); owner != nil {
+			s.Playing = owner.key + "/" + id
+		}
 	}
 	return s
 }
 
-func (a *App) send(c radio.Command) error {
-	c.From = a.from
-	if err := c.Validate(); err != nil {
+// freshest is the up provider with the newest state; a provider that can
+// reach the speakers beats one that cannot. Caller holds a.mu.
+func (a *App) freshest() *provider {
+	var best *provider
+	for _, p := range a.providers {
+		if !p.up || p.state == nil {
+			continue
+		}
+		if best == nil ||
+			(p.state.Reachable && !best.state.Reachable) ||
+			(p.state.Reachable == best.state.Reachable && p.state.Updated > best.state.Updated) {
+			best = p
+		}
+	}
+	return best
+}
+
+// owner finds the provider and station whose stream is loaded. Caller holds a.mu.
+func (a *App) owner(uri string) (*provider, string) {
+	if uri == "" {
+		return nil, ""
+	}
+	for _, p := range a.providers {
+		for _, s := range p.stations {
+			if s.URI == uri {
+				return p, s.ID
+			}
+		}
+	}
+	return nil, ""
+}
+
+// --- bound to the frontend ---------------------------------------------------
+
+// command posts to a provider and applies the state it answers with, so the
+// page updates without waiting for the event stream.
+func (a *App) command(p *provider, path string, body any) error {
+	a.mu.Lock()
+	base := p.base
+	a.mu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
+	defer cancel()
+	st, err := a.postJSON(ctx, base, path, body)
+	if err != nil {
 		return err
 	}
-	a.mu.Lock()
-	cl := a.client
-	a.mu.Unlock()
-	if cl == nil || !cl.IsConnected() {
-		return errors.New("not connected to the broker")
-	}
-	raw, _ := json.Marshal(c)
-	// Never retained: a command left on the broker would replay the next time
-	// the relay reconnects, hours later.
-	tok := cl.Publish(radio.TopicCmd, 1, false, raw)
-	if !tok.WaitTimeout(5 * time.Second) {
-		return errors.New("timed out sending to the broker")
-	}
-	return tok.Error()
+	a.setState(p, st)
+	return nil
 }
 
-func (a *App) Play(station string) error { return a.send(radio.Command{Action: radio.ActionPlay, Station: station}) }
-func (a *App) Pause() error              { return a.send(radio.Command{Action: radio.ActionPause}) }
-func (a *App) Resume() error             { return a.send(radio.Command{Action: radio.ActionResume}) }
-func (a *App) Stop() error               { return a.send(radio.Command{Action: radio.ActionStop}) }
-func (a *App) Refresh() error            { return a.send(radio.Command{Action: radio.ActionStatus}) }
+// Play starts a station on the provider that offers it.
+func (a *App) Play(providerKey, station string) error {
+	a.mu.Lock()
+	p := a.providers[providerKey]
+	a.mu.Unlock()
+	if p == nil {
+		return errors.New("that provider has gone away")
+	}
+	return a.command(p, radio.PathPlay, radio.PlayRequest{Station: station})
+}
+
+// target picks the provider for pause, stop and volume: the one whose station
+// is playing if it is up, else any provider that is up.
+func (a *App) target() (*provider, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if f := a.freshest(); f != nil {
+		if o, _ := a.owner(f.state.URI); o != nil && o.up {
+			return o, nil
+		}
+		return f, nil
+	}
+	for _, p := range a.providers {
+		if p.up {
+			return p, nil
+		}
+	}
+	return nil, errors.New("no Ranger Radio provider is reachable")
+}
+
+func (a *App) simple(path string) error {
+	p, err := a.target()
+	if err != nil {
+		return err
+	}
+	return a.command(p, path, nil)
+}
+
+func (a *App) Pause() error  { return a.simple(radio.PathPause) }
+func (a *App) Resume() error { return a.simple(radio.PathResume) }
+func (a *App) Stop() error   { return a.simple(radio.PathStop) }
 
 func (a *App) SetVolume(v int) error {
-	return a.send(radio.Command{Action: radio.ActionVolume, Volume: &v})
+	p, err := a.target()
+	if err != nil {
+		return err
+	}
+	return a.command(p, radio.PathVolume, radio.VolumeRequest{Volume: v})
 }
 
-// Settings is what the Settings dialog shows. The password is never sent back
-// to the page; HasPassword says whether one is set.
+// Refresh browses for providers again now, rather than at the next interval.
+func (a *App) Refresh() {
+	if a.run != nil && mdnsEnabled() {
+		go func() {
+			a.browseOnce(a.run)
+			a.emit()
+		}()
+	}
+}
+
+// Settings is what the Settings dialog shows.
 type Settings struct {
-	Broker      string `json:"broker"`
-	Port        string `json:"port"`
-	User        string `json:"user"`
-	HasPassword bool   `json:"hasPassword"`
-	Source      string `json:"source"`
+	Providers string `json:"providers"` // one per line
+	Path      string `json:"path"`
 }
 
 func (a *App) GetSettings() Settings {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	c := a.cfg
-	if c == nil {
-		return Settings{Port: "1883"}
+	s := Settings{Path: settingsPath()}
+	for i, p := range a.cfg.Providers {
+		if i > 0 {
+			s.Providers += "\n"
+		}
+		s.Providers += p
 	}
-	return Settings{Broker: c.Broker, Port: c.Port, User: c.User, HasPassword: c.Password != "", Source: c.Source}
+	return s
 }
 
-// SaveSettings stores the broker details and reconnects. An empty password
-// keeps the current one, so the dialog can be saved without retyping it.
-func (a *App) SaveSettings(broker, port, user, password string) error {
-	a.mu.Lock()
-	next := Config{Broker: broker, Port: port, User: user, Password: password}
-	if next.Password == "" && a.cfg != nil {
-		next.Password = a.cfg.Password
-	}
-	a.mu.Unlock()
-	if next.Port == "" {
-		next.Port = "1883"
-	}
-	if err := next.check(); err != nil {
+// SaveSettings stores the listed providers and starts watching them; ones
+// removed from the list are dropped.
+func (a *App) SaveSettings(providers string) error {
+	list, err := parseProviderList(providers)
+	if err != nil {
 		return err
 	}
+	next := &Config{Providers: list}
 	if err := next.Save(); err != nil {
 		return fmt.Errorf("could not save: %w", err)
 	}
+	keep := map[string]bool{}
+	for _, b := range append(list, envProviders()...) {
+		keep["url:"+b] = true
+	}
 	a.mu.Lock()
-	a.cfg, a.cfgErr = &next, ""
-	a.stations, a.state, a.relay = nil, nil, ""
+	a.cfg, a.cfgErr = next, ""
+	for k, p := range a.providers {
+		if p.source == "settings" && !keep[k] {
+			p.cancel()
+			delete(a.providers, k)
+		}
+	}
 	a.mu.Unlock()
-	a.connect(&next)
+	a.addListed(a.run)
 	a.emit()
 	return nil
 }
