@@ -138,13 +138,6 @@ function buildStations(providers) {
         const group = document.createElement("section");
         group.className = "provider";
         group.dataset.provider = p.key;
-        // A banner for the provider's taste when this build has one
-        // (img/provider-vega.jpg); a plain heading when it does not.
-        const banner = document.createElement("img");
-        banner.className = "provider-banner";
-        banner.alt = "";
-        banner.src = "img/provider-" + encodeURIComponent(p.name.toLowerCase()) + ".jpg";
-        banner.addEventListener("error", () => banner.remove(), { once: true });
         const h = document.createElement("h3");
         h.className = "provider-name";
         const name = document.createElement("span");
@@ -155,7 +148,17 @@ function buildStations(providers) {
         const grid = document.createElement("div");
         grid.className = "station-grid";
         for (const s of (p.stations || [])) grid.append(stationTile(p, s));
-        group.append(banner, h, grid);
+        // The provider's banner (img/provider-vega.jpg) sits behind its
+        // heading as a short strip, so it sets the tone without pushing the
+        // tiles down a small screen. No banner in this build: a plain heading.
+        const src = "img/provider-" + encodeURIComponent(p.name.toLowerCase()) + ".jpg";
+        const probe = new Image();
+        probe.onload = () => {
+            h.style.backgroundImage = "linear-gradient(90deg, rgba(14,20,17,0.88) 0%, rgba(14,20,17,0.45) 55%, rgba(14,20,17,0.15) 100%), url(\"" + src + "\")";
+            h.classList.add("has-banner");
+        };
+        probe.src = src;
+        group.append(h, grid);
         if (unreachable(p)) {
             const why = document.createElement("p");
             why.className = "provider-why";

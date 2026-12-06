@@ -284,14 +284,15 @@ input[type="range"]:disabled { opacity: 0.4; }
     font-size: 19px;
     font-weight: 700;
 }
-.provider-banner {
-    display: block;
-    width: 100%;
-    aspect-ratio: 3 / 1;
-    max-height: 160px;
-    object-fit: cover;
+.provider-name.has-banner {
+    align-items: center;
+    min-height: 76px;
+    padding: 0 18px;
     border-radius: 14px;
-    margin-bottom: 8px;
+    background-size: cover;
+    background-position: center 40%;
+    font-size: 22px;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 
 .provider-why { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.4; }
