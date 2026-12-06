@@ -67,6 +67,7 @@ environment, and `RANGER_RADIO_MDNS=off` turns discovery off.
 | `POST /api/pause`, `/api/resume`, `/api/stop` |                                |
 | `POST /api/volume`       | `{"volume":40}` (0–100, held to `MAX_VOLUME`)       |
 | `GET /healthz`           | `ok`                                                |
+| `GET /api/images/<file>` | a station picture or the banner; stations and info carry versioned paths |
 
 A POST answers with the new state, or an error status with `{"error": "..."}`.
 The API has no authentication. Anyone on the LAN can already control Volumio
@@ -77,8 +78,14 @@ directly, so this adds no new exposure.
 Each provider reads its own `/etc/ranger-radio/stations.json` (the full list
 is in `deploy/stations.json`). To add a station, edit a provider's file and
 restart it; the panels pick it up without a rebuild. Station ids must be unique
-across providers. A tile image is `frontend/dist/img/station-<id>.jpg`; a
-station without one shows its initial.
+across providers.
+
+A station's picture comes from its provider's `IMAGES_DIR`
+(`station-<id>.jpg`, plus `banner.jpg` for the group heading), so a new
+station's picture needs no app release either. The app fetches it through its
+Go side, since macOS won't let the web view load plain-HTTP images. Failing
+that, the app uses its own copy (`frontend/dist/img/station-<id>.jpg`), and
+failing that, the station's initial.
 
 ## Provider configuration
 
@@ -92,6 +99,7 @@ Environment (on a Pi: `/etc/ranger-radio/provider.env`):
 | `VOLUMIO_URL`   | `http://frontspeakers.local`. Use the IP: mDNS names don't resolve across the 88/89 subnets for plain HTTP clients |
 | `OUTPUT_NAME`   | `Front Speakers`                     |
 | `STATIONS_FILE` | `/etc/ranger-radio/stations.json`    |
+| `IMAGES_DIR`    | `/etc/ranger-radio/images`: `station-<id>.jpg` (300×300) and `banner.jpg` (1200×400) |
 | `MAX_VOLUME`    | `80`                                 |
 
 ## Building

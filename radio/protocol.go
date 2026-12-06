@@ -14,6 +14,7 @@
 //	POST /api/pause, /api/resume, /api/stop
 //	POST /api/volume    VolumeRequest
 //	GET  /healthz       "ok"
+//	GET  /api/images/x  a station picture or the banner (see Station.Image)
 //
 // A POST answers 200 with the new State, or an error status with ErrorBody.
 //
@@ -43,6 +44,7 @@ const (
 	PathStop     = "/api/stop"
 	PathVolume   = "/api/volume"
 	PathHealth   = "/healthz"
+	PathImages   = "/api/images/" // + a file name from the provider's images directory
 
 	// TXT record keys a provider advertises.
 	TXTURL      = "url"       // http://vega.local:8765
@@ -62,6 +64,7 @@ type Info struct {
 	Version string `json:"version"` // the provider's build
 	Repo    string `json:"repo"`
 	Output  Output `json:"output"`
+	Banner  string `json:"banner,omitempty"` // like Station.Image, for the provider's group heading
 }
 
 // Output is the speakers a provider plays to.
@@ -76,6 +79,12 @@ type Station struct {
 	Name        string `json:"name"` // "BFF.fm"
 	Description string `json:"description"`
 	URI         string `json:"uri"` // the stream URL Volumio plays
+
+	// Image is set by the provider, not read from stations.json: the path of
+	// this station's picture on the provider, with a version so a changed
+	// picture gets a new URL ("/api/images/station-bff.jpg?v=1a2b3c4d").
+	// Empty when the provider has none; the panel then uses its own.
+	Image string `json:"image,omitempty"`
 }
 
 // State is the speakers as a whole, not only the radio: if someone is

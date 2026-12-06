@@ -33,6 +33,8 @@ type App struct {
 	providers map[string]*provider
 	browsed   bool   // one mDNS browse has finished
 	mdnsErr   string // the last browse failure, if any
+
+	images imageCache // provider pictures, see images.go
 }
 
 func NewApp() *App {
@@ -95,6 +97,7 @@ type ProviderView struct {
 	Key      string          `json:"key"`
 	Name     string          `json:"name"`
 	Tagline  string          `json:"tagline"`
+	Banner   string          `json:"banner"` // a /provider/... path, or ""
 	Output   string          `json:"output"`
 	Address  string          `json:"address"`
 	Source   string          `json:"source"`
@@ -123,7 +126,7 @@ func (a *App) GetStatus() Status {
 	for _, p := range a.providers {
 		name := p.label()
 		s.Providers = append(s.Providers, ProviderView{
-			Key: p.key, Name: name, Tagline: p.tagline(), Output: p.info.Output.Name, Address: p.base, Source: p.source,
+			Key: p.key, Name: name, Tagline: p.tagline(), Banner: p.info.Banner, Output: p.info.Output.Name, Address: p.base, Source: p.source,
 			Version: p.info.Version, Up: p.up, Error: p.err, Stations: p.stations,
 		})
 	}

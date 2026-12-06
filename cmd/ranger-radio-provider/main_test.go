@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,7 +71,7 @@ func setup(t *testing.T, start volumioState) (*fakeVolumio, *httptest.Server) {
 	fv := &fakeVolumio{state: start}
 	vs := httptest.NewServer(fv)
 	t.Cleanup(vs.Close)
-	p := newProvider(config{Name: "Vega", VolumioURL: vs.URL, OutputName: "Front Speakers", MaxVolume: 80}, testStations)
+	p := newProvider(config{Name: "Vega", VolumioURL: vs.URL, OutputName: "Front Speakers", MaxVolume: 80, ImagesDir: t.TempDir()}, testStations)
 	ps := httptest.NewServer(p.routes())
 	t.Cleanup(ps.Close)
 	return fv, ps
@@ -190,5 +192,58 @@ func TestProperName(t *testing.T) {
 	}
 	if got := outputID("http://192.168.88.32"); got != "192.168.88.32" {
 		t.Errorf("outputID: %q", got)
+	}
+}
+
+func TestImages(t *testing.T) {
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "station-bff.jpg"), []byte("jpegdata"), 0o644)
+	os.WriteFile(filepath.Join(dir, "banner.png"), []byte("pngdata"), 0o644)
+	os.WriteFile(filepath.Join(dir, "secret.txt"), []byte("no"), 0o644)
+	p := newProvider(config{Name: "Vega", VolumioURL: "http://127.0.0.1:1", MaxVolume: 80, ImagesDir: dir}, testStations)
+	ps := httptest.NewServer(p.routes())
+	defer ps.Close()
+
+	var list []radio.Station
+	getJSON(t, ps.URL+radio.PathStations, &list)
+	if !strings.HasPrefix(list[0].Image, "/api/images/station-bff.jpg?v=") || list[1].Image != "" {
+		t.Fatalf("images: %q, %q", list[0].Image, list[1].Image)
+	}
+	var info radio.Info
+	getJSON(t, ps.URL+radio.PathInfo, &info)
+	if !strings.HasPrefix(info.Banner, "/api/images/banner.png?v=") {
+		t.Fatalf("banner: %q", info.Banner)
+	}
+
+	resp, err := http.Get(ps.URL + list[0].Image)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || string(body) != "jpegdata" || resp.Header.Get("Cache-Control") == "" {
+		t.Errorf("image: %d %q %q", resp.StatusCode, body, resp.Header.Get("Cache-Control"))
+	}
+	for _, bad := range []string{"secret.txt", "..%2Fsecret.txt", "station-kalx.jpg"} {
+		resp, err := http.Get(ps.URL + radio.PathImages + bad)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: got %d, want 404", bad, resp.StatusCode)
+		}
+	}
+}
+
+func getJSON(t *testing.T, url string, out any) {
+	t.Helper()
+	resp, err := http.Get(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+		t.Fatal(err)
 	}
 }

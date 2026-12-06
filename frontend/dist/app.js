@@ -79,6 +79,24 @@ function stationArt(id) {
     return "img/station-" + encodeURIComponent(id) + ".jpg";
 }
 
+// A picture the provider serves (s.image, p.banner), fetched through the
+// app's Go side; see images.go.
+function providerArt(p, path) {
+    return path ? "/provider/" + encodeURIComponent(p.key) + path : "";
+}
+
+// Show an image from the first source that loads: the provider's own, then
+// the one built into the app, else call onFail.
+function loadArt(img, sources, onFail) {
+    const list = sources.filter(Boolean);
+    const next = () => {
+        if (!list.length) { onFail(); return; }
+        img.src = list.shift();
+    };
+    img.addEventListener("error", next);
+    next();
+}
+
 function fallbackArt(name) {
     const div = document.createElement("div");
     div.className = "station-art fallback";
@@ -96,9 +114,8 @@ function stationTile(p, s) {
     const img = document.createElement("img");
     img.className = "station-art";
     img.alt = "";
-    img.src = stationArt(s.id);
-    // No tile for a station added to a provider after this build: show a letter.
-    img.addEventListener("error", () => img.replaceWith(fallbackArt(s.name)), { once: true });
+    // The provider's picture, else the one in this build, else a letter.
+    loadArt(img, [providerArt(p, s.image), stationArt(s.id)], () => img.replaceWith(fallbackArt(s.name)));
 
     const text = document.createElement("div");
     text.className = "station-text";
@@ -127,7 +144,7 @@ function unreachable(p) {
 
 function buildStations(providers) {
     const withStations = providers.filter((p) => (p.stations || []).length || unreachable(p));
-    const key = JSON.stringify(withStations.map((p) => [p.key, p.name, p.tagline, unreachable(p), (p.stations || []).map((s) => [s.id, s.name, s.description])]));
+    const key = JSON.stringify(withStations.map((p) => [p.key, p.name, p.tagline, p.banner, unreachable(p), (p.stations || []).map((s) => [s.id, s.name, s.description, s.image])]));
     if (key === stationsKey) return;
     stationsKey = key;
 
@@ -151,13 +168,12 @@ function buildStations(providers) {
         // The provider's banner (img/provider-vega.jpg) sits behind its
         // heading as a short strip, so it sets the tone without pushing the
         // tiles down a small screen. No banner in this build: a plain heading.
-        const src = "img/provider-" + encodeURIComponent(p.name.toLowerCase()) + ".jpg";
         const probe = new Image();
         probe.onload = () => {
-            h.style.backgroundImage = "linear-gradient(90deg, rgba(14,20,17,0.88) 0%, rgba(14,20,17,0.45) 55%, rgba(14,20,17,0.15) 100%), url(\"" + src + "\")";
+            h.style.backgroundImage = "linear-gradient(90deg, rgba(14,20,17,0.88) 0%, rgba(14,20,17,0.45) 55%, rgba(14,20,17,0.15) 100%), url(\"" + probe.src + "\")";
             h.classList.add("has-banner");
         };
-        probe.src = src;
+        loadArt(probe, [providerArt(p, p.banner), "img/provider-" + encodeURIComponent(p.name.toLowerCase()) + ".jpg"], () => {});
         group.append(h, grid);
         if (unreachable(p)) {
             const why = document.createElement("p");
@@ -180,6 +196,23 @@ function stationByKey(key) {
 }
 
 // --- rendering -------------------------------------------------------------
+
+// The now-playing picture: the first of sources that loads, else the app
+// icon. Only touches the image when the choice changes, so a state push
+// does not reload it.
+let nowArtKey = null;
+let nowArtQueue = [];
+el.nowArt.addEventListener("error", () => {
+    el.nowArt.src = nowArtQueue.length ? nowArtQueue.shift() : "img/icon.png";
+});
+function setNowArt(sources) {
+    const list = sources.filter(Boolean);
+    const key = list.join("|");
+    if (key === nowArtKey) return;
+    nowArtKey = key;
+    nowArtQueue = list.slice(1);
+    el.nowArt.src = list[0] || "img/icon.png";
+}
 
 function serviceName(svc) {
     switch (svc) {
@@ -230,7 +263,7 @@ function render() {
     if (!st) {
         el.nowTitle.textContent = "—";
         el.nowSong.textContent = "";
-        el.nowArt.src = "img/icon.png";
+        setNowArt([]);
     } else if (ours) {
         const name = ours.station.name;
         el.nowTitle.textContent = name;
@@ -239,15 +272,15 @@ function render() {
         const artist = st.artist && st.artist !== name ? st.artist : "";
         const title = st.title && st.title !== name ? st.title : "";
         el.nowSong.textContent = [artist, title].filter(Boolean).join(" — ") || ours.station.description || "";
-        el.nowArt.src = stationArt(ours.station.id);
+        setNowArt([providerArt(ours.provider, ours.station.image), stationArt(ours.station.id)]);
     } else if (st.status === "stop") {
         el.nowTitle.textContent = "Stopped";
         el.nowSong.textContent = "Pick a station below.";
-        el.nowArt.src = "img/icon.png";
+        setNowArt([]);
     } else {
         el.nowTitle.textContent = st.service === "webradio" ? (st.title || "Web radio") : serviceName(st.service);
         el.nowSong.textContent = st.service === "webradio" ? (st.artist || "") : [st.artist, st.title].filter(Boolean).join(" — ");
-        el.nowArt.src = "img/icon.png";
+        setNowArt([]);
     }
     el.nowLabel.textContent = output + (playing ? " · playing" : paused ? " · paused" : "");
 

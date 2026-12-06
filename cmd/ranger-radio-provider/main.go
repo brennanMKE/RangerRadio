@@ -28,6 +28,8 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -64,6 +66,7 @@ type config struct {
 	VolumioURL   string
 	OutputName   string
 	StationsFile string
+	ImagesDir    string
 	MaxVolume    int
 }
 
@@ -75,6 +78,7 @@ func envConfig() (config, error) {
 		VolumioURL:   strings.TrimRight(envOr("VOLUMIO_URL", "http://frontspeakers.local"), "/"),
 		OutputName:   envOr("OUTPUT_NAME", "Front Speakers"),
 		StationsFile: envOr("STATIONS_FILE", "/etc/ranger-radio/stations.json"),
+		ImagesDir:    envOr("IMAGES_DIR", "/etc/ranger-radio/images"),
 		MaxVolume:    80,
 	}
 	if c.Name == "" {
@@ -353,12 +357,19 @@ func (p *provider) routes() http.Handler {
 	mux.HandleFunc("GET "+radio.PathInfo, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, radio.Info{
 			Name: p.cfg.Name, Tagline: p.cfg.Tagline, Version: version, Repo: repoURL,
+			Banner: p.imageURL("banner"),
 			Output: radio.Output{Name: p.cfg.OutputName, ID: outputID(p.cfg.VolumioURL)},
 		})
 	})
 	mux.HandleFunc("GET "+radio.PathStations, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, p.stations)
+		list := make([]radio.Station, len(p.stations))
+		for i, s := range p.stations {
+			s.Image = p.imageURL("station-" + s.ID)
+			list[i] = s
+		}
+		writeJSON(w, http.StatusOK, list)
 	})
+	mux.HandleFunc("GET "+radio.PathImages+"{name}", p.image)
 	mux.HandleFunc("GET "+radio.PathState, func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, p.current(r.Context()))
 	})
@@ -490,6 +501,55 @@ func writeJSON(w http.ResponseWriter, code int, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// --- images -----------------------------------------------------------------
+//
+// Pictures live in IMAGES_DIR as station-<id>.jpg (or .png) and banner.jpg.
+// They are looked up per request rather than at startup, so dropping a file
+// in place is enough: the next panel to connect shows it.
+
+var imageName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]*\.(jpg|png)$`)
+
+// findImage returns the file for a base name ("station-bff"), trying .jpg
+// then .png.
+func (p *provider) findImage(base string) (string, os.FileInfo) {
+	for _, ext := range []string{".jpg", ".png"} {
+		path := filepath.Join(p.cfg.ImagesDir, base+ext)
+		if fi, err := os.Stat(path); err == nil && fi.Mode().IsRegular() {
+			return path, fi
+		}
+	}
+	return "", nil
+}
+
+// imageURL is the versioned URL of a picture, or "" when there is none. The
+// version is the file's size and time, which changes whenever it is replaced.
+func (p *provider) imageURL(base string) string {
+	path, fi := p.findImage(base)
+	if path == "" {
+		return ""
+	}
+	v := strconv.FormatInt(fi.ModTime().Unix()^fi.Size(), 36)
+	return radio.PathImages + filepath.Base(path) + "?v=" + v
+}
+
+func (p *provider) image(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("name")
+	if !imageName.MatchString(name) {
+		http.NotFound(w, r)
+		return
+	}
+	path := filepath.Join(p.cfg.ImagesDir, name)
+	if fi, err := os.Stat(path); err != nil || !fi.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	// The URL carries the version, so a copy can be kept for a long time.
+	if r.URL.Query().Get("v") != "" {
+		w.Header().Set("Cache-Control", "public, max-age=604800, immutable")
+	}
+	http.ServeFile(w, r, path)
+}
+
 // --- main -------------------------------------------------------------------
 
 func (p *provider) run(ctx context.Context) {
@@ -543,8 +603,8 @@ func main() {
 		defer cancel()
 		srv.Shutdown(shut)
 	}()
-	log.Printf("%s %s: %d stations on %s; %s at %s; max volume %d",
-		cfg.Name, version, len(stations), cfg.Listen, cfg.OutputName, cfg.VolumioURL, cfg.MaxVolume)
+	log.Printf("%s %s: %d stations on %s; %s at %s; max volume %d; images from %s",
+		cfg.Name, version, len(stations), cfg.Listen, cfg.OutputName, cfg.VolumioURL, cfg.MaxVolume, cfg.ImagesDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

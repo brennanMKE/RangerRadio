@@ -94,7 +94,7 @@ To suggest a station, ask a workshop admin. Adding one doesn't need a new app; s
 == Administration ==
 
 === Station Pis (providers) ===
-Vega, Rigel and Bellatrix are managed by '''pi-fleet''' (group <code>radio_relay</code>). Don't edit them by hand except to diagnose; re-run the playbook instead.
+Vega, Rigel and Bellatrix are managed by '''pi-fleet''' (group <code>radio_provider</code>; each Pi's stations are <code>rangerradio_stations</code> in its host_vars). Don't edit them by hand except to diagnose; re-run the playbook instead.
 
 {| class="wikitable"
 ! What !! Where
@@ -106,6 +106,8 @@ Vega, Rigel and Bellatrix are managed by '''pi-fleet''' (group <code>radio_relay
 | Settings || <code>/etc/ranger-radio/provider.env</code> (see below)
 |-
 | Station list || <code>/etc/ranger-radio/stations.json</code>
+|-
+| Pictures || <code>/etc/ranger-radio/images/</code>: <code>station-''id''.jpg</code> (300×300) and <code>banner.jpg</code> (1200×400)
 |-
 | mDNS advert || <code>/etc/avahi/services/ranger-radio.service</code>
 |-
@@ -146,7 +148,7 @@ avahi-browse -rt _rangerradio._tcp         # Linux: the same
 # Edit <code>deploy/stations.json</code> in the Ranger Radio repository. Each station needs a unique <code>id</code> (short, lowercase), a <code>name</code>, a <code>description</code> and the stream <code>uri</code> (http or https).
 # Check that the stream plays. Some stations, like SomaFM, refuse curl's default user agent but work fine in Volumio.
 # Re-run pi-fleet for the station Pi that should offer it. The app picks up the change within seconds, with no new app release.
-# For a picture on its tile, add <code>frontend/dist/img/station-''id''.jpg</code> (300×300) to the app and make a new release. Until then the tile shows the station's first letter.
+# For a picture on its tile, put <code>station-''id''.jpg</code> (300×300) in that Pi's <code>/etc/ranger-radio/images/</code>, through pi-fleet. The app shows it the next time it connects, with no new release. Without one, the app uses its own copy if it has one, else the station's first letter.
 
 === Changing the volume limit ===
 Set <code>MAX_VOLUME</code> in each Pi's <code>provider.env</code> (through pi-fleet) and restart the service. All three Pis should use the same value.

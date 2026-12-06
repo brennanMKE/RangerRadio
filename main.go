@@ -26,6 +26,8 @@ func main() {
 		MinHeight: 420,
 		AssetServer: &assetserver.Options{
 			Assets: assets,
+			// Pictures from the providers; see images.go.
+			Handler: app,
 		},
 		BackgroundColour: &options.RGBA{R: 14, G: 20, B: 17, A: 1},
 		OnStartup:        app.startup,
