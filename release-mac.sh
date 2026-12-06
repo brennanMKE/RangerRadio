@@ -1,18 +1,20 @@
 #!/bin/bash
 #
 # release-mac.sh - build "Ranger Radio.app" for Apple silicon and Intel, sign
-# it with the Developer ID, notarize and staple it, and zip it for a GitHub
-# release, so it opens on any Mac without the "cannot be opened" warning.
+# it with the Developer ID, and package it in a notarized, stapled DMG for a
+# GitHub release, so it opens on any Mac without the "cannot be opened"
+# warning.
 #
 # This runs on a Mac rather than in GitHub Actions so the Developer ID key and
 # the notary credentials never leave the keychain. The release workflow builds
-# everything else and leaves the Mac zip to this script.
+# everything else and leaves the Mac DMG to this script.
 #
 # Usage:
-#   ./release-mac.sh                 build, sign, notarize, staple: dist/RangerRadio-<v>-macos-universal.zip
+#   ./release-mac.sh                 build, sign, notarize, staple: dist/RangerRadio-<v>-macos-universal.dmg
 #   ./release-mac.sh --upload v0.2.0 ...and attach it to that GitHub release
 #
-# Needs: the "Developer ID Application" certificate in the login keychain and a
+# Needs: create-dmg and fileicon (brew install create-dmg fileicon), the
+# "Developer ID Application" certificate in the login keychain and a
 # notarytool keychain profile (NOTARY_PROFILE; any profile for the same team
 # works - it is the team's App Store Connect key, not per-app).
 
@@ -42,7 +44,6 @@ fi
 REV=$(git rev-parse --short HEAD)
 
 APP="build/bin/Ranger Radio.app"
-ZIP="dist/RangerRadio-$VERSION-macos-universal.zip"
 mkdir -p dist
 
 echo "==> Building $VERSION ($REV) for darwin/universal"
@@ -56,12 +57,50 @@ echo "==> Signing with $IDENTITY"
 codesign --force --options runtime --timestamp --sign "$IDENTITY" "$APP"
 codesign --verify --strict --deep --verbose=1 "$APP"
 
+# --- DMG ----------------------------------------------------------------------
+#
+# Same layout as Batty's: the app beside an Applications link, signed,
+# notarized and stapled as a whole (which covers the app inside).
+#
+# The DMG is built under a name equal to its volume name and renamed only
+# after stapling. When the two differ, macOS can rename the file on disk to
+# match the volume during the notarization round trip and break the next step
+# (seen in Batty's pipeline).
+WORK_DMG="dist/Ranger Radio.dmg"
+DMG="dist/RangerRadio-$VERSION-macos-universal.dmg"
+ICNS="$APP/Contents/Resources/iconfile.icns"
+rm -f "$WORK_DMG" "$DMG" dist/rw.*.dmg
+
+echo "==> Creating the DMG"
+# create-dmg's Finder AppleScript layout step can fail with "Can't get disk"
+# (-1728) when Finder can't see the hidden mount; retry once unstyled.
+make_dmg() {
+    create-dmg \
+        --volname "Ranger Radio" \
+        --volicon "$ICNS" \
+        --window-pos 200 120 \
+        --window-size 600 400 \
+        --icon-size 100 \
+        --icon "Ranger Radio.app" 175 190 \
+        --hide-extension "Ranger Radio.app" \
+        --app-drop-link 425 190 \
+        --no-internet-enable \
+        "$@" \
+        "$WORK_DMG" \
+        "$APP" >/dev/null
+}
+if ! make_dmg; then
+    echo "warning: styled DMG failed; retrying without the Finder layout"
+    rm -f dist/rw.*.dmg "$WORK_DMG"
+    make_dmg --skip-jenkins || { rm -f dist/rw.*.dmg "$WORK_DMG"; echo "create-dmg failed twice"; exit 1; }
+fi
+
+echo "==> Signing the DMG"
+codesign --force --sign "$IDENTITY" --timestamp "$WORK_DMG"
+
 echo "==> Notarizing (a few minutes)"
-SUBMIT="dist/notarize-$VERSION.zip"
-ditto -c -k --keepParent "$APP" "$SUBMIT"
-OUT=$(xcrun notarytool submit "$SUBMIT" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1) || true
+OUT=$(xcrun notarytool submit "$WORK_DMG" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1) || true
 echo "$OUT" | grep -E "id:|status:" | sort -u
-rm -f "$SUBMIT"
 if ! echo "$OUT" | grep -q "status: Accepted"; then
     ID=$(echo "$OUT" | awk '/id:/{print $2; exit}')
     echo "Notarization failed. Log:"
@@ -70,18 +109,21 @@ if ! echo "$OUT" | grep -q "status: Accepted"; then
 fi
 
 echo "==> Stapling"
-xcrun stapler staple "$APP"
-xcrun stapler validate "$APP"
+xcrun stapler staple "$WORK_DMG"
+xcrun stapler validate "$WORK_DMG"
 
-# The check that matters: what Gatekeeper says about a downloaded copy.
-spctl --assess --type execute --verbose=2 "$APP"
+# What Gatekeeper says about the downloaded file.
+spctl -a -t open --context context:primary-signature -vv "$WORK_DMG"
 
-rm -f "$ZIP"
-ditto -c -k --keepParent "$APP" "$ZIP"
-echo "==> $ZIP"
-shasum -a 256 "$ZIP"
+mv "$WORK_DMG" "$DMG"
+# The app icon on the .dmg file itself. fileicon writes only extended
+# attributes, so the signature and stapled ticket stay valid.
+command -v fileicon >/dev/null && fileicon set "$DMG" build/appicon.png >/dev/null || true
+
+echo "==> $DMG"
+shasum -a 256 "$DMG"
 
 if [[ -n "$UPLOAD" ]]; then
     echo "==> Attaching to release $UPLOAD"
-    gh release upload "$UPLOAD" "$ZIP" --clobber
+    gh release upload "$UPLOAD" "$DMG" --clobber
 fi
