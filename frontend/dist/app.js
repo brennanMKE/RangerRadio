@@ -16,6 +16,8 @@ const el = {
     settingsBack: $("settingsBack"), settingsForm: $("settingsForm"), setProviders: $("setProviders"),
     setSource: $("setSource"), setError: $("setError"), settingsCancel: $("settingsCancel"), settingsSave: $("settingsSave"),
     aboutBack: $("aboutBack"), aboutRows: $("aboutRows"), aboutClose: $("aboutClose"),
+    aboutUpdate: $("aboutUpdate"), aboutCheck: $("aboutCheck"),
+    update: $("update"), updateText: $("updateText"), updateBtn: $("updateBtn"),
 };
 
 const DEFAULT_MAX_VOLUME = 80;
@@ -353,6 +355,55 @@ function renderNotice(s, st, providers, up, output) {
     el.notice.textContent = msg;
     el.notice.hidden = !msg;
     el.notice.classList.toggle("bad", bad);
+    renderUpdate();
+}
+
+// --- updates (see updater.go) ----------------------------------------------
+
+const BUSY_TEXT = { downloading: "Downloading", verifying: "Checking", installing: "Installing" };
+
+function renderUpdate() {
+    const u = (status && status.update) || {};
+    const show = !!(u.available || u.busy || (u.error && u.latest));
+    el.update.hidden = !show;
+    if (show) {
+        if (u.busy) {
+            el.updateText.textContent = BUSY_TEXT[u.busy] + " Ranger Radio " + u.latest + "…";
+            el.updateBtn.hidden = true;
+        } else {
+            el.updateText.textContent = u.error && u.available ? u.error
+                : "Ranger Radio " + u.latest + " is available (you have " + u.current + ")." + (u.canInstall ? "" : " " + u.note);
+            el.updateBtn.hidden = false;
+            el.updateBtn.textContent = u.canInstall ? "Install and restart" : "Release page";
+        }
+    }
+    let about = "";
+    if (u.busy) about = BUSY_TEXT[u.busy] + " " + u.latest + "…";
+    else if (u.available) about = "Version " + u.latest + " is available. " + (u.note || "");
+    else if (u.error) about = u.error;
+    else if (u.latest) about = "Ranger Radio is up to date.";
+    el.aboutUpdate.textContent = about;
+    el.aboutUpdate.hidden = !about;
+}
+
+function updateAction() {
+    const u = (status && status.update) || {};
+    const a = app();
+    if (!a) return;
+    // A failure arrives in status.update.error, shown in the update banner.
+    if (u.canInstall) a.InstallUpdate().catch(() => {});
+    else a.OpenReleasePage();
+}
+
+async function checkNow() {
+    const a = app();
+    if (!a) return;
+    el.aboutCheck.disabled = true;
+    el.aboutUpdate.hidden = false;
+    el.aboutUpdate.textContent = "Checking…";
+    try { await a.CheckForUpdate(); } catch (e) { /* the status push carries the error */ }
+    el.aboutCheck.disabled = false;
+    renderUpdate();
 }
 
 function applyStatus(s) {
@@ -460,6 +511,8 @@ el.settingsBack.addEventListener("click", (e) => { if (e.target === el.settingsB
 
 el.aboutBtn.addEventListener("click", showAbout);
 el.aboutClose.addEventListener("click", hideAbout);
+el.aboutCheck.addEventListener("click", checkNow);
+el.updateBtn.addEventListener("click", updateAction);
 el.aboutBack.addEventListener("click", (e) => { if (e.target === el.aboutBack) hideAbout(); });
 
 document.addEventListener("keydown", (e) => {

@@ -49,10 +49,14 @@ Download from the [https://github.com/brennanMKE/RangerRadio/releases latest rel
 
 To add a desktop shortcut by hand, drag Ranger Radio from the Start menu onto the desktop. Or right-click <code>RangerRadio.exe</code> and choose '''Show more options → Send to → Desktop (create shortcut)'''.
 
-To update, run the newer installer; it replaces the old version.
+=== Updates ===
+Ranger Radio checks for a new version when it starts and every few hours. When there is one, a bar under the volume says so.
+* '''Mac''' and '''Windows''': click '''Install and restart'''. On a Mac, the app first checks that the download is signed by Sequoia Fabrica's Developer ID and notarized by Apple. On Windows, it checks the download against the release's checksums, then runs the installer, and Windows asks for permission.
+* On a Mac, the app must be in your Applications folder (not run from the DMG) to update itself.
+* '''About''' (the ''i'' button) shows the version and has '''Check for updates'''.
 
 === The workstation Pis ===
-greenpi and rainbowpi are set up by the workshop's '''pi-fleet''' Ansible playbooks, so there's nothing to install by hand.
+greenpi and rainbowpi are set up by the workshop's '''pi-fleet''' Ansible playbooks, so there's nothing to install by hand. The app there says when an update is out; a workshop admin installs it with pi-fleet.
 
 == Stations ==
 

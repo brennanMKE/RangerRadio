@@ -258,6 +258,31 @@ input[type="range"]:disabled { opacity: 0.4; }
 }
 .notice.bad { border-color: var(--bad); background: #3a1716; }
 
+.update {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 10px 12px 10px 16px;
+    border: 1px solid #3f6b4f;
+    border-radius: 12px;
+    background: #16261c;
+    font-size: 16px;
+    line-height: 1.35;
+}
+.update[hidden] { display: none; }
+.update span { flex: 1; }
+.update button {
+    min-height: 48px;
+    padding: 0 18px;
+    border: none;
+    border-radius: 10px;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 16px;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
 /* --- stations ---------------------------------------------------------- */
 
 .section-title {

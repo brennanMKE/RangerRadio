@@ -119,6 +119,18 @@ CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags "-s -w" 
 go vet ./... && go test ./...
 ```
 
+## Updates
+
+The app checks GitHub's latest release at startup and every 6 hours
+(`updater.go`). On a Mac, "Install and restart" downloads the DMG, checks it
+against `SHA256SUMS`, and installs the new app only if `codesign` says it is
+signed by team XV8BAAVZ6V and `spctl` accepts its notarization; then it swaps
+the bundle and relaunches. On Windows it checks the setup.exe against
+`SHA256SUMS` and runs it (the installer is unsigned, so that proves the
+download is intact, not who made it). On Linux it only says an update is out;
+pi-fleet installs it. The Mac DMG must be uploaded and added to `SHA256SUMS`
+(`release-mac.sh --upload`) before Macs can update.
+
 ## Releases
 
 Pushing a tag `vX.Y.Z` that matches `productVersion` in `wails.json` runs

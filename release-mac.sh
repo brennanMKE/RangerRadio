@@ -126,4 +126,15 @@ shasum -a 256 "$DMG"
 if [[ -n "$UPLOAD" ]]; then
     echo "==> Attaching to release $UPLOAD"
     gh release upload "$UPLOAD" "$DMG" --clobber
+    # The app's updater checks the DMG against SHA256SUMS, so add (or
+    # replace) its line there.
+    SUMS_DIR=$(mktemp -d)
+    gh release download "$UPLOAD" -p SHA256SUMS -D "$SUMS_DIR"
+    NAME=$(basename "$DMG")
+    grep -v "  $NAME\$" "$SUMS_DIR/SHA256SUMS" > "$SUMS_DIR/sums.new" || true
+    (cd "$(dirname "$DMG")" && shasum -a 256 "$NAME") >> "$SUMS_DIR/sums.new"
+    mv "$SUMS_DIR/sums.new" "$SUMS_DIR/SHA256SUMS"
+    gh release upload "$UPLOAD" "$SUMS_DIR/SHA256SUMS" --clobber
+    rm -rf "$SUMS_DIR"
+    echo "==> Added $NAME to SHA256SUMS"
 fi

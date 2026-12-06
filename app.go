@@ -35,6 +35,9 @@ type App struct {
 	mdnsErr   string // the last browse failure, if any
 
 	images imageCache // provider pictures, see images.go
+
+	update UpdateStatus // see updater.go
+	latest ghRelease
 }
 
 func NewApp() *App {
@@ -65,6 +68,7 @@ func (a *App) startup(ctx context.Context) {
 		a.mu.Unlock()
 	}
 	a.run = run
+	go a.watchUpdates(run)
 }
 
 func (a *App) shutdown(context.Context) {
@@ -115,12 +119,13 @@ type Status struct {
 	Output    string         `json:"output"`  // "Front Speakers"
 	Error     string         `json:"error"`
 	MDNSError string         `json:"mdnsError"`
+	Update    UpdateStatus   `json:"update"`
 }
 
 func (a *App) GetStatus() Status {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := Status{Error: a.cfgErr, MDNSError: a.mdnsErr}
+	s := Status{Error: a.cfgErr, MDNSError: a.mdnsErr, Update: a.update}
 	s.Searching = !a.browsed && len(a.providers) == 0
 
 	for _, p := range a.providers {

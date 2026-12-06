@@ -46,6 +46,11 @@
 
         <div id="notice" class="notice" hidden></div>
 
+        <div id="update" class="update" hidden>
+            <span id="updateText"></span>
+            <button type="button" id="updateBtn"></button>
+        </div>
+
         <h2 class="section-title">Stations</h2>
         <section class="stations" id="stations">
             <p class="empty" id="stationsEmpty">Looking for Ranger Radio stations on the network…</p>
@@ -72,7 +77,8 @@
             <h2 id="aboutTitle">Ranger Radio</h2>
             <p class="hint">Bay Area radio on Sequoia Fabrica's Front Speakers.</p>
             <dl id="aboutRows" class="about-rows"></dl>
-            <div class="modal-actions"><button type="button" id="aboutClose">Close</button></div>
+            <p id="aboutUpdate" class="hint"></p>
+            <div class="modal-actions"><button type="button" id="aboutCheck" class="ghost">Check for updates</button><button type="button" id="aboutClose">Close</button></div>
         </div>
     </div>
 
