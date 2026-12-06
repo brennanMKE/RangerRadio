@@ -1,0 +1,17 @@
+# /etc/systemd/system/ranger-radio-provider.service
+#   sudo systemctl daemon-reload
+#   sudo systemctl enable --now ranger-radio-provider
+[Unit]
+Description=Ranger Radio provider
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=-/etc/ranger-radio/provider.env
+ExecStart=/usr/local/bin/ranger-radio-provider
+DynamicUser=yes
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

@@ -10,6 +10,9 @@ network by itself.
 
 ![Ranger Radio 0.3.0 playing DEF CON Radio, with station tiles from Bellatrix, Rigel and Vega](docs/RangerRadio-0.3.0.png)
 
+**Setting up your own?** Follow [docs/SETUP.md](docs/SETUP.md): a
+step-by-step guide to a provider on a Raspberry Pi, with MPD or Volumio.
+
 ## How it fits together
 
 ![How Ranger Radio works on the network: the app finds the station Pis over mDNS, sends commands over HTTP and gets live state over SSE; the Pis drive Volumio, which fetches the stream and plays it on the Front Speakers](docs/network.svg)
