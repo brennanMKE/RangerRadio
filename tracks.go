@@ -217,7 +217,7 @@ func readICY(r *bufio.Reader, every int) (string, error) {
 // nextField is the start of the field after StreamTitle: "';StreamUrl='".
 var nextField = regexp.MustCompile(`';\s*[A-Za-z_]+='`)
 
-// streamTitle pulls StreamTitle out of "StreamTitle='A - B';StreamUrl='';".
+// streamTitle pulls StreamTitle out of "StreamTitle='A - B';StreamUrl=”;".
 // A title may itself hold "';", so it ends where the next field begins, or
 // at the last "';" when none does. Some stations send HTML entities.
 func streamTitle(meta string) string {
