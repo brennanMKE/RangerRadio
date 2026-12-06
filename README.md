@@ -14,8 +14,14 @@ network by itself.
 
 ![How Ranger Radio works on the network: the app finds the station Pis over mDNS, sends commands over HTTP and gets live state over SSE; the Pis drive Volumio, which fetches the stream and plays it on the Front Speakers](docs/network.svg)
 
+A provider can also reach several sets of speakers, Volumio or a plain Pi
+running MPD, and the app then lets you pick one
+([Several sets of speakers](#several-sets-of-speakers)):
+
+![Several sets of speakers without Volumio: each station Pi lists the MPD speakers it can reach in speakers.json, and the app shows a picker; the controls name the picked speakers, and stations from a Pi that can't reach them are dimmed](docs/speakers.svg)
+
 - **Providers** (`cmd/ranger-radio-provider`) each offer a few stations and
-  are the only things that talk to Volumio. A provider limits the volume
+  are the only things that talk to the speakers (Volumio or MPD). A provider limits the volume
   (`MAX_VOLUME`, default 80), turns the volume down before starting a station
   if someone left it loud, and pushes the speakers' state when it changes. It
   does not stream audio: Volumio fetches each stream itself.
@@ -115,8 +121,6 @@ are then ignored:
   {"name": "Back Room", "mode": "mpd", "addr": "backroom.local:6600", "maxVolume": 70}
 ]
 ```
-
-![Several sets of speakers without Volumio: each station Pi lists the MPD speakers it can reach in speakers.json, and the app shows a picker; the controls name the picked speakers, and stations from a Pi that can't reach them are dimmed](docs/speakers.svg)
 
 `maxVolume` defaults to `MAX_VOLUME`, and an MPD entry may have a
 `password`. When the providers on the network reach more than one set between
