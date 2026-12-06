@@ -178,7 +178,10 @@ function render() {
         el.nowArt.src = "img/icon.png";
     } else if (ours) {
         el.nowTitle.textContent = ours.name;
-        el.nowSong.textContent = [st.artist, st.title].filter(Boolean).join(" — ") || ours.description || "";
+        // Volumio reports a web stream's station name as its artist; drop it
+        // rather than show "BFF.fm" twice.
+        const artist = st.artist && st.artist !== ours.name ? st.artist : "";
+        el.nowSong.textContent = [artist, st.title].filter(Boolean).join(" — ") || ours.description || "";
         el.nowArt.src = stationArt(ours.id);
     } else if (st.status === "stop") {
         el.nowTitle.textContent = "Stopped";
