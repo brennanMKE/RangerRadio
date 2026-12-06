@@ -32,6 +32,13 @@ Unicode true
 ####
 ## Include the wails tools
 ####
+# Ranger Radio installs as C:\Program Files\Ranger Radio\RangerRadio.exe: a
+# folder named for the app (no company level) and a readable exe name, the
+# same place someone copying the .exe by hand would put it. The uninstall key
+# is fixed so changing companyName in wails.json never orphans an install.
+!define PRODUCT_EXECUTABLE "RangerRadio.exe"
+!define UNINST_KEY_NAME    "RangerRadio"
+
 !include "wails_tools.nsh"
 
 # The version information for this two must consist of 4 parts
@@ -76,10 +83,10 @@ OutFile "..\..\bin\${INFO_PROJECTNAME}-${ARCH}-installer.exe" # Name of the inst
   !if "${WAILS_INSTALL_SCOPE}" == "user"
     InstallDir "$LOCALAPPDATA\Programs\${INFO_PRODUCTNAME}"
   !else
-    InstallDir "$PROGRAMFILES64\${INFO_COMPANYNAME}\${INFO_PRODUCTNAME}"
+    InstallDir "$PROGRAMFILES64\${INFO_PRODUCTNAME}"
   !endif
 !else
-  InstallDir "$PROGRAMFILES64\${INFO_COMPANYNAME}\${INFO_PRODUCTNAME}"
+  InstallDir "$PROGRAMFILES64\${INFO_PRODUCTNAME}"
 !endif # Default installing folder ($PROGRAMFILES is Program Files folder).
 ShowInstDetails show # This will always show the installation details.
 
