@@ -2,10 +2,11 @@
 
 A Wails desktop app for picking a Bay Area radio station and playing it on
 Sequoia Fabrica's Front Speakers. Big station tiles, play/pause/stop and a
-volume slider, made for the workstation Pis' touch displays.
+volume slider, easy to use with a mouse on the workshop's Pi 3 workstations.
 
-It runs on Raspberry Pi (Raspberry Pi OS 13 trixie, arm64, labwc), macOS and
-Windows. It needs no setup: it finds the stations on the network by itself.
+It runs on the Raspberry Pi 3 workstations (Raspberry Pi OS 13 trixie, arm64,
+labwc), macOS and Windows. It needs no setup: it finds the stations on the
+network by itself.
 
 ![Ranger Radio 0.3.0 playing DEF CON Radio, with station tiles from Bellatrix, Rigel and Vega](docs/RangerRadio-0.3.0.png)
 

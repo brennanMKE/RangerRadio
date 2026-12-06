@@ -1,6 +1,6 @@
 ''This page is kept in the Ranger Radio repository as <code>docs/wiki.mediawiki</code>. Update it there and paste it here again, so the two stay the same.''
 
-'''Ranger Radio''' picks a Bay Area radio station and plays it on the shop's '''Front Speakers'''. Anyone can use it from the touchscreen workstations (greenpi and rainbowpi), or from a Mac or Windows laptop on the workshop network. It needs no account, password or setup.
+'''Ranger Radio''' picks a Bay Area radio station and plays it on the shop's '''Front Speakers'''. Anyone can use it from the workshop's Pi workstations (greenpi and rainbowpi), or from a Mac or Windows laptop on the workshop network. It needs no account, password or setup.
 
 [https://github.com/brennanMKE/RangerRadio Source code on GitHub] · [https://github.com/brennanMKE/RangerRadio/releases Downloads (releases)]
 
@@ -10,7 +10,7 @@ __TOC__
 
 Open '''Ranger Radio''' from the menu or the desktop.
 
-* '''Pick a station''' by tapping its tile. The stations are grouped by the Pi that offers them: see [[#Stations|Stations]].
+* '''Pick a station''' by clicking its tile. The stations are grouped by the Pi that offers them: see [[#Stations|Stations]].
 * '''Pause''', '''Play''' and '''Stop''' are at the top, beside what's playing now.
 * '''Volume''': drag the slider or use '''−''' and '''+'''. It stops at '''80''' on purpose, so the shop doesn't get blasted.
 * The top of the window always shows what the Front Speakers are '''really''' doing, whoever started it. If someone is playing music from a phone with AirPlay, Ranger Radio says so. Picking a station takes over from them, so check the room first.
@@ -86,7 +86,7 @@ To suggest a station, ask a workshop admin. Adding one doesn't need a new app; s
 </pre>
 
 * Each '''station Pi''' (a Pi Zero W) runs a small service, '''ranger-radio-provider''', that offers its stations. It's the only thing that talks to the Front Speakers' '''Volumio''' box. Volumio fetches the radio stream from the internet itself; no audio passes through the Pis.
-* The '''app''' finds the station Pis automatically with '''mDNS''' (Bonjour, service type <code>_rangerradio._tcp</code>), shows their stations, and sends your taps to the right Pi.
+* The '''app''' finds the station Pis automatically with '''mDNS''' (Bonjour, service type <code>_rangerradio._tcp</code>), shows their stations, and sends your clicks to the right Pi.
 * A station Pi caps the volume at 80. If someone left the speakers loud, it turns them down to 80 before starting a station.
 * Each Pi gets live updates from Volumio, so every screen shows the same thing within a couple of seconds.
 
