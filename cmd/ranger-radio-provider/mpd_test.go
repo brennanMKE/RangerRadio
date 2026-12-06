@@ -24,6 +24,8 @@ type fakeMPD struct {
 	state  string // play, pause, stop
 	volume int
 	queue  []string
+	resets int // how many setvols to undo, like pipewire's cached volume
+	cached int
 	calls  []string
 }
 
@@ -99,6 +101,10 @@ func (f *fakeMPD) do(cmd, arg string) string {
 	defer f.mu.Unlock()
 	switch cmd {
 	case "status":
+		if f.resets > 0 {
+			f.resets--
+			f.volume = f.cached
+		}
 		return "volume: " + strconv.Itoa(f.volume) + "\nstate: " + f.state + "\n"
 	case "currentsong":
 		if len(f.queue) == 0 {
@@ -202,5 +208,21 @@ func TestMPDUnreachable(t *testing.T) {
 func TestMPDQuote(t *testing.T) {
 	if got := mpdQuote("a \"b\" \\c\nstop"); got != `"a \"b\" \\cstop"` {
 		t.Errorf("mpdQuote: %s", got)
+	}
+}
+
+func TestMPDVolumeRetriedWhenOverwritten(t *testing.T) {
+	volumeSettle = 10e6
+	fm := startMPD(t, "", 80)
+	fm.resets, fm.cached = 2, 80 // the new stream puts 80 back twice
+	m := &mpd{addr: fm.addr(), timeout: 2e9}
+	if err := m.SetVolume(t.Context(), 60); err != nil {
+		t.Fatal(err)
+	}
+	if fm.volume != 60 {
+		t.Errorf("volume %d, want 60", fm.volume)
+	}
+	if got := fm.log(); len(got) != 3 {
+		t.Errorf("setvol calls: %q, want 3", got)
 	}
 }

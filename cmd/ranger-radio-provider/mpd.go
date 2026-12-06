@@ -89,10 +89,37 @@ func (m *mpd) Stop(ctx context.Context) error {
 	return err
 }
 
+// SetVolume sets the volume and checks that it stuck. Right after a station
+// starts, MPD's pipewire output opens its new stream with the volume it had
+// cached and overwrites a setvol sent a moment earlier; so read it back, and
+// set it again until it holds or the tries run out.
 func (m *mpd) SetVolume(ctx context.Context, v int) error {
-	_, err := m.run(ctx, "setvol "+strconv.Itoa(v))
-	return err
+	for try := 0; ; try++ {
+		if _, err := m.run(ctx, "setvol "+strconv.Itoa(v)); err != nil {
+			return err
+		}
+		if try == volumeTries-1 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(volumeSettle):
+		}
+		res, err := m.run(ctx, "status")
+		if err != nil {
+			return err
+		}
+		if n, err := strconv.Atoi(res["volume"]); err != nil || n == v || n < 0 {
+			return nil // it held, or this output has no mixer to check
+		}
+	}
 }
+
+var (
+	volumeTries  = 4
+	volumeSettle = 400 * time.Millisecond
+)
 
 // run sends commands on a fresh connection, after the password if one is set,
 // and returns the "key: value" lines of all their answers (later keys win).
