@@ -2,14 +2,18 @@
   {"id": "kcsm", "name": "KCSM Jazz 91.1", "description": "Jazz from San Mateo, almost no talk", "uri": "http://ice7.securenetsystems.net/KCSM2"},
   {"id": "sonicuniverse", "name": "Sonic Universe", "description": "SomaFM: modern and transcendent jazz", "uri": "https://ice6.somafm.com/sonicuniverse-128-mp3"},
   {"id": "secretagent", "name": "Secret Agent", "description": "SomaFM: spy-lounge soundtrack for a stylish evening", "uri": "https://ice6.somafm.com/secretagent-128-mp3"},
-
+  {"id": "jazz24", "name": "Jazz24", "description": "Jazz around the clock from KNKX in the Pacific Northwest", "uri": "https://knkx-live-a.edge.audiocdn.com/6285_128k"},
+  {"id": "illstreet", "name": "Illinois Street Lounge", "description": "SomaFM: classic bachelor-pad lounge and exotica", "uri": "https://ice4.somafm.com/illstreet-128-mp3"},
   {"id": "bff", "name": "BFF.fm", "description": "Community radio from San Francisco's Mission", "uri": "https://stream.bff.fm/1/mp3.mp3"},
   {"id": "kalx", "name": "KALX 90.7", "description": "UC Berkeley college radio, anything goes", "uri": "https://stream.kalx.berkeley.edu:8443/kalx-128.mp3"},
   {"id": "kusf", "name": "KUSF", "description": "University of San Francisco radio: alternative and local", "uri": "https://listen.kusf.org/stream"},
   {"id": "kpoo", "name": "KPOO 89.5", "description": "Community radio from the Western Addition: soul, jazz, blues", "uri": "http://amber.streamguys.com:5220/xstream"},
-
+  {"id": "kzsu", "name": "KZSU 90.1", "description": "Stanford student radio: freeform and adventurous", "uri": "https://kzsu-streams.stanford.edu/kzsu-1-128.mp3"},
+  {"id": "kfjc", "name": "KFJC 89.7", "description": "Foothill College radio from Los Altos Hills: deep and eclectic", "uri": "https://netcast.kfjc.org/kfjc-128k-mp3"},
   {"id": "groovesalad", "name": "Groove Salad", "description": "SomaFM, San Francisco: ambient and downtempo", "uri": "https://ice6.somafm.com/groovesalad-128-mp3"},
   {"id": "fluid", "name": "Fluid", "description": "SomaFM: instrumental hip-hop, close to lo-fi", "uri": "https://ice6.somafm.com/fluid-128-mp3"},
   {"id": "dronezone", "name": "Drone Zone", "description": "SomaFM: atmospheric, no beats", "uri": "https://ice6.somafm.com/dronezone-128-mp3"},
-  {"id": "deepspaceone", "name": "Deep Space One", "description": "SomaFM: deep ambient and space music", "uri": "https://ice6.somafm.com/deepspaceone-128-mp3"}
+  {"id": "deepspaceone", "name": "Deep Space One", "description": "SomaFM: deep ambient and space music", "uri": "https://ice6.somafm.com/deepspaceone-128-mp3"},
+  {"id": "spacestation", "name": "Space Station Soma", "description": "SomaFM: spaced-out ambient and mid-tempo electronica", "uri": "https://ice4.somafm.com/spacestation-128-mp3"},
+  {"id": "sf1033", "name": "SF 10-33", "description": "SomaFM: ambient music mixed with San Francisco's public-safety radio", "uri": "https://ice4.somafm.com/sf1033-128-mp3"}
 ]
