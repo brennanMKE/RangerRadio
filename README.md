@@ -11,13 +11,7 @@ Windows. It needs no setup: it finds the stations on the network by itself.
 
 ## How it fits together
 
-```
- Ranger Radio panels            providers (Pi Zero W)             Front Speakers
- (greenpi, rainbowpi,   HTTP    Vega:      Hack the Grove  HTTP   Volumio 3
-  Macs, Windows)       ──────▶  Rigel:     Trailhead     ──────▶ (192.168.88.32)
-                       ◀──────  Bellatrix: Night Grove           fetches the
-   found over mDNS      SSE                                      stream itself
-```
+![How Ranger Radio works on the network: the app finds the station Pis over mDNS, sends commands over HTTP and gets live state over SSE; the Pis drive Volumio, which fetches the stream and plays it on the Front Speakers](docs/network.svg)
 
 - **Providers** (`cmd/ranger-radio-provider`) each offer a few stations and
   are the only things that talk to Volumio. A provider limits the volume

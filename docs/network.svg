@@ -1,0 +1,102 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 620" width="1000" height="620" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">How Ranger Radio works on the network</title>
+  <desc id="desc">Ranger Radio apps find the three station Pis (Vega, Rigel, Bellatrix) over mDNS, send them commands over HTTP, get live state over Server-Sent Events and fetch station pictures. The Pis control Volumio over its REST API. Volumio fetches the radio stream from the internet and plays it on the Front Speakers. The apps check GitHub Releases for updates.</desc>
+  <defs>
+    <marker id="a-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a83a"/></marker>
+    <marker id="a-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6fd08c"/></marker>
+    <marker id="a-violet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker>
+    <marker id="a-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5cc8d6"/></marker>
+    <marker id="a-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d6cd"/></marker>
+  </defs>
+
+  <rect width="1000" height="620" rx="16" fill="#0e1411"/>
+  <text x="500" y="38" text-anchor="middle" font-size="20" font-weight="700" fill="#e8efe9">How Ranger Radio works on the network</text>
+
+  <!-- GitHub Releases -->
+  <rect x="30" y="62" width="200" height="58" rx="10" fill="#16201b" stroke="#2f4a3a"/>
+  <text x="130" y="87" text-anchor="middle" font-size="15" font-weight="700" fill="#e8efe9">GitHub Releases</text>
+  <text x="130" y="106" text-anchor="middle" font-size="12" fill="#9fb3a6">new versions · SHA256SUMS</text>
+  <line x1="130" y1="170" x2="130" y2="124" stroke="#c9d6cd" stroke-width="2" marker-end="url(#a-grey)"/>
+  <text x="140" y="152" font-size="12" fill="#9fb3a6">update check (HTTPS)</text>
+
+  <!-- Apps -->
+  <rect x="30" y="170" width="200" height="300" rx="12" fill="#16201b" stroke="#2f4a3a"/>
+  <text x="130" y="200" text-anchor="middle" font-size="16" font-weight="700" fill="#e8efe9">Ranger Radio app</text>
+  <text x="130" y="219" text-anchor="middle" font-size="12" fill="#9fb3a6">Wails · Go + HTML</text>
+  <rect x="48" y="238" width="164" height="48" rx="8" fill="#1d2b24"/>
+  <text x="130" y="258" text-anchor="middle" font-size="14" fill="#e8efe9">greenpi · rainbowpi</text>
+  <text x="130" y="276" text-anchor="middle" font-size="12" fill="#9fb3a6">workshop touch panels</text>
+  <rect x="48" y="296" width="164" height="36" rx="8" fill="#1d2b24"/>
+  <text x="130" y="319" text-anchor="middle" font-size="14" fill="#e8efe9">Macs</text>
+  <rect x="48" y="342" width="164" height="36" rx="8" fill="#1d2b24"/>
+  <text x="130" y="365" text-anchor="middle" font-size="14" fill="#e8efe9">Windows PCs</text>
+  <text x="130" y="408" text-anchor="middle" font-size="12" fill="#9fb3a6">no setup: finds the</text>
+  <text x="130" y="424" text-anchor="middle" font-size="12" fill="#9fb3a6">station Pis by itself</text>
+
+  <!-- App <-> provider lanes -->
+  <line x1="420" y1="250" x2="236" y2="250" stroke="#b48cff" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a-violet)"/>
+  <text x="326" y="242" text-anchor="middle" font-size="12" fill="#b48cff">mDNS · _rangerradio._tcp</text>
+  <line x1="230" y1="295" x2="414" y2="295" stroke="#e0a83a" stroke-width="2.5" marker-end="url(#a-amber)"/>
+  <text x="326" y="287" text-anchor="middle" font-size="12" fill="#e0a83a">HTTP · play, pause, volume</text>
+  <line x1="420" y1="340" x2="236" y2="340" stroke="#6fd08c" stroke-width="2.5" marker-end="url(#a-green)"/>
+  <text x="326" y="332" text-anchor="middle" font-size="12" fill="#6fd08c">SSE · live speaker state</text>
+  <line x1="420" y1="385" x2="236" y2="385" stroke="#5cc8d6" stroke-width="2" marker-end="url(#a-teal)"/>
+  <text x="326" y="377" text-anchor="middle" font-size="12" fill="#5cc8d6">HTTP · station pictures</text>
+  <text x="326" y="420" text-anchor="middle" font-size="12" fill="#9fb3a6">all on port 8765</text>
+
+  <!-- Bracket to the providers -->
+  <path d="M420,160 L420,440 M420,160 L440,160 M420,300 L440,300 M420,440 L440,440" fill="none" stroke="#5b7a68" stroke-width="2"/>
+
+  <!-- Providers -->
+  <rect x="440" y="115" width="200" height="90" rx="12" fill="#16201b" stroke="#ff4fb0"/>
+  <text x="540" y="145" text-anchor="middle" font-size="17" font-weight="700" fill="#e8efe9">Vega</text>
+  <text x="540" y="166" text-anchor="middle" font-size="13" fill="#ff4fb0">Hack the Grove</text>
+  <text x="540" y="188" text-anchor="middle" font-size="12" fill="#9fb3a6">rave and club</text>
+
+  <rect x="440" y="255" width="200" height="90" rx="12" fill="#16201b" stroke="#e0a83a"/>
+  <text x="540" y="285" text-anchor="middle" font-size="17" font-weight="700" fill="#e8efe9">Rigel</text>
+  <text x="540" y="306" text-anchor="middle" font-size="13" fill="#e0a83a">Trailhead Radio</text>
+  <text x="540" y="328" text-anchor="middle" font-size="12" fill="#9fb3a6">Bay Area mix</text>
+
+  <rect x="440" y="395" width="200" height="90" rx="12" fill="#16201b" stroke="#5cc8d6"/>
+  <text x="540" y="425" text-anchor="middle" font-size="17" font-weight="700" fill="#e8efe9">Bellatrix</text>
+  <text x="540" y="446" text-anchor="middle" font-size="13" fill="#5cc8d6">Night Grove</text>
+  <text x="540" y="468" text-anchor="middle" font-size="12" fill="#9fb3a6">relaxed ambient</text>
+
+  <text x="540" y="512" text-anchor="middle" font-size="12" fill="#9fb3a6">station Pis (Pi Zero W)</text>
+  <text x="540" y="528" text-anchor="middle" font-size="12" fill="#9fb3a6">ranger-radio-provider</text>
+
+  <!-- Providers -> Volumio -->
+  <line x1="640" y1="160" x2="752" y2="272" stroke="#e0a83a" stroke-width="2" marker-end="url(#a-amber)"/>
+  <line x1="640" y1="300" x2="752" y2="300" stroke="#e0a83a" stroke-width="2" marker-end="url(#a-amber)"/>
+  <line x1="640" y1="440" x2="752" y2="328" stroke="#e0a83a" stroke-width="2" marker-end="url(#a-amber)"/>
+  <text x="700" y="474" text-anchor="middle" font-size="12" fill="#e0a83a">Volumio REST</text>
+  <text x="700" y="490" text-anchor="middle" font-size="12" fill="#9fb3a6">commands, and</text>
+  <text x="700" y="506" text-anchor="middle" font-size="12" fill="#9fb3a6">state every 2 s</text>
+
+  <!-- Internet radio -->
+  <rect x="760" y="70" width="210" height="76" rx="12" fill="#16201b" stroke="#2f4a3a"/>
+  <text x="865" y="100" text-anchor="middle" font-size="15" font-weight="700" fill="#e8efe9">Internet radio</text>
+  <text x="865" y="121" text-anchor="middle" font-size="12" fill="#9fb3a6">SomaFM, KALX, BFF.fm, …</text>
+  <line x1="865" y1="146" x2="865" y2="232" stroke="#c9d6cd" stroke-width="2.5" marker-end="url(#a-grey)"/>
+  <text x="875" y="185" font-size="12" fill="#9fb3a6">audio stream</text>
+  <text x="875" y="201" font-size="12" fill="#9fb3a6">(HTTP)</text>
+
+  <!-- Volumio -->
+  <rect x="760" y="240" width="210" height="120" rx="12" fill="#16201b" stroke="#e0a83a"/>
+  <text x="865" y="276" text-anchor="middle" font-size="16" font-weight="700" fill="#e8efe9">Volumio 3</text>
+  <text x="865" y="297" text-anchor="middle" font-size="12" fill="#9fb3a6">192.168.88.32</text>
+  <text x="865" y="320" text-anchor="middle" font-size="12" fill="#9fb3a6">fetches and plays</text>
+  <text x="865" y="336" text-anchor="middle" font-size="12" fill="#9fb3a6">the stream itself</text>
+  <line x1="865" y1="360" x2="865" y2="432" stroke="#c9d6cd" stroke-width="2.5" marker-end="url(#a-grey)"/>
+  <text x="875" y="401" font-size="12" fill="#9fb3a6">audio</text>
+
+  <!-- Speakers -->
+  <rect x="760" y="440" width="210" height="70" rx="12" fill="#16201b" stroke="#2f4a3a"/>
+  <text x="865" y="470" text-anchor="middle" font-size="16" font-weight="700" fill="#e8efe9">Front Speakers</text>
+  <text x="865" y="490" text-anchor="middle" font-size="12" fill="#9fb3a6">volume capped at 80</text>
+
+  <!-- Footer -->
+  <text x="500" y="572" text-anchor="middle" font-size="13" fill="#9fb3a6">Everything is on the main workshop network. No audio passes through the apps or the station Pis.</text>
+  <text x="500" y="594" text-anchor="middle" font-size="13" fill="#9fb3a6">Each Pi serves its own station pictures and banner, so new stations need no app release.</text>
+</svg>
