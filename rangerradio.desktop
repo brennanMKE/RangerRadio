@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Ranger Radio
+GenericName=Radio for the Front Speakers
+Comment=Play a Bay Area radio station on the Front Speakers
+Exec=/usr/local/bin/rangerradio
+Icon=rangerradio
+Terminal=false
+Categories=AudioVideo;Audio;Player;
+Keywords=radio;music;volumio;speakers;stream;
+StartupNotify=true
+StartupWMClass=RangerRadio

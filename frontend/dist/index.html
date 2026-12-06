@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Ranger Radio</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <header class="bar">
+        <div class="brand">
+            <img src="img/icon.png" alt="" class="brand-icon">
+            <h1>Ranger Radio</h1>
+        </div>
+        <div class="bar-right">
+            <div class="conn" id="conn" title=""><span class="dot" id="dot"></span><span id="connText">connecting…</span></div>
+            <button type="button" id="settingsBtn" class="round" aria-label="Settings" title="Settings">⚙</button>
+            <button type="button" id="aboutBtn" class="round" aria-label="About Ranger Radio" title="About">i</button>
+        </div>
+    </header>
+
+    <main>
+        <!-- Now playing: what the Front Speakers are doing right now, whoever
+             started it. The transport and volume always act on the speakers,
+             not on "the radio", so they also pause someone's AirPlay. -->
+        <section class="now" id="now">
+            <img id="nowArt" class="now-art" src="img/icon.png" alt="">
+            <div class="now-text">
+                <div class="now-label" id="nowLabel">Front Speakers</div>
+                <div class="now-title" id="nowTitle">—</div>
+                <div class="now-song" id="nowSong"></div>
+            </div>
+            <div class="transport">
+                <button type="button" id="playPause" class="big" disabled>▶ Play</button>
+                <button type="button" id="stop" class="big ghost" disabled>■ Stop</button>
+            </div>
+        </section>
+
+        <section class="volume">
+            <span class="vol-label">Volume</span>
+            <button type="button" id="volDown" class="step" aria-label="Quieter">−</button>
+            <input type="range" id="vol" min="0" max="80" step="1" value="0" disabled>
+            <button type="button" id="volUp" class="step" aria-label="Louder">+</button>
+            <span class="vol-value" id="volValue">–</span>
+        </section>
+
+        <div id="notice" class="notice" hidden></div>
+
+        <h2 class="section-title">Stations</h2>
+        <section class="stations" id="stations">
+            <p class="empty" id="stationsEmpty">Waiting for the station list from vega…</p>
+        </section>
+    </main>
+
+    <div id="settingsBack" class="modal-back" hidden>
+        <form class="modal" id="settingsForm" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+            <h2 id="settingsTitle">Settings</h2>
+            <p class="hint">The workshop's MQTT broker. Ask a workshop admin for these.</p>
+            <label>Broker <input id="setBroker" autocomplete="off" required placeholder="192.168.x.x"></label>
+            <label>Port <input id="setPort" inputmode="numeric" placeholder="1883"></label>
+            <label>User <input id="setUser" autocomplete="off"></label>
+            <label>Password <input id="setPassword" type="password" autocomplete="off"></label>
+            <p class="hint" id="setSource"></p>
+            <p class="form-error" id="setError" hidden></p>
+            <div class="modal-actions">
+                <button type="button" id="settingsCancel" class="ghost">Cancel</button>
+                <button type="submit" id="settingsSave">Save</button>
+            </div>
+        </form>
+    </div>
+
+    <div id="aboutBack" class="modal-back" hidden>
+        <div class="modal" role="dialog" aria-modal="true" aria-labelledby="aboutTitle">
+            <img src="img/icon.png" alt="" class="about-icon">
+            <h2 id="aboutTitle">Ranger Radio</h2>
+            <p class="hint">Bay Area radio on Sequoia Fabrica's Front Speakers.</p>
+            <dl id="aboutRows" class="about-rows"></dl>
+            <div class="modal-actions"><button type="button" id="aboutClose">Close</button></div>
+        </div>
+    </div>
+
+    <script src="app.js"></script>
+</body>
+</html>

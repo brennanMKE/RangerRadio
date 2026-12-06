@@ -1,0 +1,8 @@
+[
+  {"id": "bff", "name": "BFF.fm", "description": "Community radio from San Francisco's Mission", "uri": "https://stream.bff.fm/1/mp3.mp3"},
+  {"id": "kcsm", "name": "KCSM Jazz 91.1", "description": "Jazz from San Mateo, almost no talk", "uri": "http://ice7.securenetsystems.net/KCSM2"},
+  {"id": "kalx", "name": "KALX 90.7", "description": "UC Berkeley college radio, anything goes", "uri": "https://stream.kalx.berkeley.edu:8443/kalx-128.mp3"},
+  {"id": "groovesalad", "name": "Groove Salad", "description": "SomaFM, San Francisco: ambient and downtempo", "uri": "https://ice1.somafm.com/groovesalad-128-mp3"},
+  {"id": "fluid", "name": "Fluid", "description": "SomaFM: instrumental hip-hop, close to lo-fi", "uri": "https://ice1.somafm.com/fluid-128-mp3"},
+  {"id": "dronezone", "name": "Drone Zone", "description": "SomaFM: atmospheric, no beats", "uri": "https://ice1.somafm.com/dronezone-128-mp3"}
+]
