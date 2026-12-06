@@ -93,11 +93,22 @@ Environment (on a Pi: `/etc/ranger-radio/provider.env`):
 | `LISTEN`        | `:8765`                              |
 | `NAME`          | the host name, capitalized: `Vega`   |
 | `TAGLINE`       | none; the provider's taste, e.g. `Hack the Grove`, shown as "Vega · Hack the Grove" |
-| `VOLUMIO_URL`   | `http://frontspeakers.local`. Use the IP: mDNS names don't resolve across the 88/89 subnets for plain HTTP clients |
+| `OUTPUT_MODE`   | `volumio` (default), or `mpd` for a plain Pi playing through its own sound card |
+| `VOLUMIO_URL`   | `http://frontspeakers.local`, for `volumio`. Use the IP: mDNS names don't resolve across the 88/89 subnets for plain HTTP clients |
+| `MPD_ADDR`      | `localhost:6600`, for `mpd`: the MPD server's `host:port` |
+| `MPD_PASSWORD`  | none; MPD's `password`, if it has one |
 | `OUTPUT_NAME`   | `Front Speakers`                     |
 | `STATIONS_FILE` | `/etc/ranger-radio/stations.json`    |
 | `IMAGES_DIR`    | `/etc/ranger-radio/images`: `station-<id>.jpg` (300×300) and `banner.jpg` (1200×400) |
 | `MAX_VOLUME`    | `80`                                 |
+
+Either way the player fetches the stream itself, and the provider reports the
+player's host as `output.id`, so providers sharing one Volumio box or one MPD
+show as one set of speakers. With `mpd`, Play is `clear`, `add <uri>`, `play`;
+Pause is `pause 1`, Resume `play`, Stop `stop`, volume `setvol` (still capped
+by `MAX_VOLUME`); the state is `status` plus `currentsong`, polled every 2 s.
+MPD needs an audio output that works for its service user (with PipeWire,
+an `audio_output` of type `pipewire` or `pulse`, or `alsa` on the USB card).
 
 ## Building
 

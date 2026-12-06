@@ -63,7 +63,10 @@ type config struct {
 	Listen       string
 	Name         string
 	Tagline      string
+	OutputMode   string // "volumio" (default) or "mpd"
 	VolumioURL   string
+	MPDAddr      string // host:port, for OUTPUT_MODE=mpd
+	MPDPassword  string
 	OutputName   string
 	StationsFile string
 	ImagesDir    string
@@ -75,7 +78,10 @@ func envConfig() (config, error) {
 		Listen:       envOr("LISTEN", fmt.Sprintf(":%d", radio.DefaultPort)),
 		Name:         os.Getenv("NAME"),
 		Tagline:      os.Getenv("TAGLINE"),
+		OutputMode:   strings.ToLower(envOr("OUTPUT_MODE", "volumio")),
 		VolumioURL:   strings.TrimRight(envOr("VOLUMIO_URL", "http://frontspeakers.local"), "/"),
+		MPDAddr:      envOr("MPD_ADDR", "localhost:6600"),
+		MPDPassword:  os.Getenv("MPD_PASSWORD"),
 		OutputName:   envOr("OUTPUT_NAME", "Front Speakers"),
 		StationsFile: envOr("STATIONS_FILE", "/etc/ranger-radio/stations.json"),
 		ImagesDir:    envOr("IMAGES_DIR", "/etc/ranger-radio/images"),
@@ -91,8 +97,17 @@ func envConfig() (config, error) {
 		}
 		c.MaxVolume = n
 	}
-	if _, err := url.Parse(c.VolumioURL); err != nil {
-		return c, fmt.Errorf("VOLUMIO_URL: %w", err)
+	switch c.OutputMode {
+	case "volumio":
+		if _, err := url.Parse(c.VolumioURL); err != nil {
+			return c, fmt.Errorf("VOLUMIO_URL: %w", err)
+		}
+	case "mpd":
+		if _, _, err := net.SplitHostPort(c.MPDAddr); err != nil {
+			return c, fmt.Errorf("MPD_ADDR must be host:port, got %q", c.MPDAddr)
+		}
+	default:
+		return c, fmt.Errorf("OUTPUT_MODE must be volumio or mpd, got %q", c.OutputMode)
 	}
 	return c, nil
 }
@@ -129,6 +144,35 @@ func outputID(volumioURL string) string {
 	return volumioURL
 }
 
+// --- outputs ----------------------------------------------------------------
+//
+// An output is what actually plays the stream: a Volumio box (volumio, below)
+// or a plain MPD server (mpd.go). Either way the player fetches the stream
+// itself; nothing streams through the provider.
+
+type output interface {
+	// State reports what the player is doing.
+	State(ctx context.Context) (playerState, error)
+	// Play replaces whatever is playing with the station's stream.
+	Play(ctx context.Context, s radio.Station) error
+	Pause(ctx context.Context) error
+	Resume(ctx context.Context) error
+	Stop(ctx context.Context) error
+	// SetVolume sets 0-100; the caller has already applied MAX_VOLUME.
+	SetVolume(ctx context.Context, v int) error
+	// ID is the same for every provider driving the same player (its host).
+	ID() string
+	// Where says where it is, for the startup log.
+	Where() string
+}
+
+func newOutput(cfg config) output {
+	if cfg.OutputMode == "mpd" {
+		return &mpd{addr: cfg.MPDAddr, password: cfg.MPDPassword, timeout: 5 * time.Second}
+	}
+	return &volumio{base: cfg.VolumioURL, http: &http.Client{Timeout: 8 * time.Second}}
+}
+
 // --- Volumio ----------------------------------------------------------------
 
 // volumio is the handful of REST calls the provider needs.
@@ -137,8 +181,9 @@ type volumio struct {
 	http *http.Client
 }
 
-// volumioState is the subset of /api/v1/getState used here.
-type volumioState struct {
+// playerState is what an output reports. Its fields and JSON names are the
+// subset of Volumio's /api/v1/getState used here.
+type playerState struct {
 	Status  string `json:"status"`
 	Service string `json:"service"`
 	Title   string `json:"title"`
@@ -147,8 +192,8 @@ type volumioState struct {
 	Volume  int    `json:"volume"`
 }
 
-func (v *volumio) getState(ctx context.Context) (volumioState, error) {
-	var s volumioState
+func (v *volumio) getState(ctx context.Context) (playerState, error) {
+	var s playerState
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, v.base+"/api/v1/getState", nil)
 	resp, err := v.http.Do(req)
 	if err != nil {
@@ -181,6 +226,17 @@ func (v *volumio) replaceAndPlay(ctx context.Context, s radio.Station) error {
 	return v.do(req)
 }
 
+func (v *volumio) State(ctx context.Context) (playerState, error)  { return v.getState(ctx) }
+func (v *volumio) Play(ctx context.Context, s radio.Station) error { return v.replaceAndPlay(ctx, s) }
+func (v *volumio) Pause(ctx context.Context) error                 { return v.command(ctx, "pause", nil) }
+func (v *volumio) Resume(ctx context.Context) error                { return v.command(ctx, "play", nil) }
+func (v *volumio) Stop(ctx context.Context) error                  { return v.command(ctx, "stop", nil) }
+func (v *volumio) SetVolume(ctx context.Context, n int) error {
+	return v.command(ctx, "volume", url.Values{"volume": {strconv.Itoa(n)}})
+}
+func (v *volumio) ID() string    { return outputID(v.base) }
+func (v *volumio) Where() string { return "Volumio at " + v.base }
+
 func (v *volumio) do(req *http.Request) error {
 	resp, err := v.http.Do(req)
 	if err != nil {
@@ -198,7 +254,7 @@ func (v *volumio) do(req *http.Request) error {
 
 type provider struct {
 	cfg      config
-	vol      *volumio
+	out      output
 	stations []radio.Station
 
 	mu      sync.Mutex
@@ -213,7 +269,7 @@ type provider struct {
 func newProvider(cfg config, stations []radio.Station) *provider {
 	return &provider{
 		cfg:      cfg,
-		vol:      &volumio{base: cfg.VolumioURL, http: &http.Client{Timeout: 8 * time.Second}},
+		out:      newOutput(cfg),
 		stations: stations,
 		subs:     map[chan radio.State]struct{}{},
 		poke:     make(chan struct{}, 1),
@@ -232,7 +288,7 @@ func (p *provider) station(id string) (radio.Station, bool) {
 // toState maps Volumio's view onto ours. Station is only set when the loaded
 // stream is one of this provider's, matched on its URI; URI is always set so
 // a panel can match it against other providers' stations.
-func (p *provider) toState(vs volumioState) radio.State {
+func (p *provider) toState(vs playerState) radio.State {
 	st := radio.State{
 		Status:    vs.Status,
 		Service:   vs.Service,
@@ -256,7 +312,7 @@ func (p *provider) toState(vs volumioState) radio.State {
 func (p *provider) poll(ctx context.Context) radio.State {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	vs, err := p.vol.getState(ctx)
+	vs, err := p.out.State(ctx)
 	var st radio.State
 	if err != nil {
 		st = radio.State{Status: "stop", MaxVolume: p.cfg.MaxVolume, Error: p.cfg.OutputName + " is not answering", Updated: time.Now().Unix()}
@@ -334,19 +390,19 @@ func (p *provider) play(ctx context.Context, id string) error {
 	}
 	// Whoever used the speakers last may have left them loud (AirPlay sets
 	// the volume from the sender). Never start a station above the ceiling.
-	if vs, err := p.vol.getState(ctx); err == nil && vs.Volume > p.cfg.MaxVolume {
+	if vs, err := p.out.State(ctx); err == nil && vs.Volume > p.cfg.MaxVolume {
 		if err := p.setVolume(ctx, p.cfg.MaxVolume); err != nil {
 			return err
 		}
 	}
-	return p.vol.replaceAndPlay(ctx, s)
+	return p.out.Play(ctx, s)
 }
 
 func (p *provider) setVolume(ctx context.Context, v int) error {
 	if v > p.cfg.MaxVolume {
 		v = p.cfg.MaxVolume
 	}
-	return p.vol.command(ctx, "volume", url.Values{"volume": {strconv.Itoa(v)}})
+	return p.out.SetVolume(ctx, v)
 }
 
 // --- HTTP -------------------------------------------------------------------
@@ -358,7 +414,7 @@ func (p *provider) routes() http.Handler {
 		writeJSON(w, http.StatusOK, radio.Info{
 			Name: p.cfg.Name, Tagline: p.cfg.Tagline, Version: version, Repo: repoURL,
 			Banner: p.imageURL("banner"),
-			Output: radio.Output{Name: p.cfg.OutputName, ID: outputID(p.cfg.VolumioURL)},
+			Output: radio.Output{Name: p.cfg.OutputName, ID: p.out.ID()},
 		})
 	})
 	mux.HandleFunc("GET "+radio.PathStations, func(w http.ResponseWriter, _ *http.Request) {
@@ -383,13 +439,13 @@ func (p *provider) routes() http.Handler {
 		return p.play(ctx, req.Station)
 	}))
 	mux.HandleFunc("POST "+radio.PathPause, p.command("pause", func(ctx context.Context, _ []byte) error {
-		return p.vol.command(ctx, "pause", nil)
+		return p.out.Pause(ctx)
 	}))
 	mux.HandleFunc("POST "+radio.PathResume, p.command("resume", func(ctx context.Context, _ []byte) error {
-		return p.vol.command(ctx, "play", nil)
+		return p.out.Resume(ctx)
 	}))
 	mux.HandleFunc("POST "+radio.PathStop, p.command("stop", func(ctx context.Context, _ []byte) error {
-		return p.vol.command(ctx, "stop", nil)
+		return p.out.Stop(ctx)
 	}))
 	mux.HandleFunc("POST "+radio.PathVolume, p.command("volume", func(ctx context.Context, body []byte) error {
 		var req radio.VolumeRequest
@@ -603,8 +659,8 @@ func main() {
 		defer cancel()
 		srv.Shutdown(shut)
 	}()
-	log.Printf("%s %s: %d stations on %s; %s at %s; max volume %d; images from %s",
-		cfg.Name, version, len(stations), cfg.Listen, cfg.OutputName, cfg.VolumioURL, cfg.MaxVolume, cfg.ImagesDir)
+	log.Printf("%s %s: %d stations on %s; %s through %s; max volume %d; images from %s",
+		cfg.Name, version, len(stations), cfg.Listen, cfg.OutputName, p.out.Where(), cfg.MaxVolume, cfg.ImagesDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

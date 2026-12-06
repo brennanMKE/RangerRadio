@@ -21,7 +21,7 @@ import (
 // answer getState like the real thing.
 type fakeVolumio struct {
 	mu    sync.Mutex
-	state volumioState
+	state playerState
 	calls []string
 }
 
@@ -47,7 +47,7 @@ func (f *fakeVolumio) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Item map[string]string }
 		json.NewDecoder(r.Body).Decode(&body)
 		f.calls = append(f.calls, "replaceAndPlay "+body.Item["uri"])
-		f.state = volumioState{Status: "play", Service: "webradio", URI: body.Item["uri"], Title: body.Item["title"], Volume: f.state.Volume}
+		f.state = playerState{Status: "play", Service: "webradio", URI: body.Item["uri"], Title: body.Item["title"], Volume: f.state.Volume}
 	default:
 		http.NotFound(w, r)
 		return
@@ -66,7 +66,7 @@ var testStations = []radio.Station{
 	{ID: "kalx", Name: "KALX 90.7", URI: "https://stream.kalx.berkeley.edu:8443/kalx-128.mp3"},
 }
 
-func setup(t *testing.T, start volumioState) (*fakeVolumio, *httptest.Server) {
+func setup(t *testing.T, start playerState) (*fakeVolumio, *httptest.Server) {
 	t.Helper()
 	fv := &fakeVolumio{state: start}
 	vs := httptest.NewServer(fv)
@@ -89,7 +89,7 @@ func post(t *testing.T, url, body string) (int, []byte) {
 }
 
 func TestPlayLowersVolumeFirst(t *testing.T) {
-	fv, ps := setup(t, volumioState{Status: "play", Service: "airplay_emulation", Volume: 95})
+	fv, ps := setup(t, playerState{Status: "play", Service: "airplay_emulation", Volume: 95})
 	code, raw := post(t, ps.URL+radio.PathPlay, `{"station":"kalx"}`)
 	if code != http.StatusOK {
 		t.Fatalf("play: %d %s", code, raw)
@@ -106,7 +106,7 @@ func TestPlayLowersVolumeFirst(t *testing.T) {
 }
 
 func TestErrors(t *testing.T) {
-	_, ps := setup(t, volumioState{Status: "stop"})
+	_, ps := setup(t, playerState{Status: "stop"})
 	for path, body := range map[string]string{
 		radio.PathPlay:   `{"station":"kcsm"}`, // another provider's
 		radio.PathVolume: `{"volume":101}`,
@@ -118,7 +118,7 @@ func TestErrors(t *testing.T) {
 }
 
 func TestVolumeClamped(t *testing.T) {
-	fv, ps := setup(t, volumioState{Status: "stop", Volume: 20})
+	fv, ps := setup(t, playerState{Status: "stop", Volume: 20})
 	if code, raw := post(t, ps.URL+radio.PathVolume, `{"volume":100}`); code != http.StatusOK {
 		t.Fatalf("volume: %d %s", code, raw)
 	}
@@ -128,7 +128,7 @@ func TestVolumeClamped(t *testing.T) {
 }
 
 func TestOtherProvidersStationKeepsURI(t *testing.T) {
-	_, ps := setup(t, volumioState{Status: "play", Service: "webradio", URI: "http://ice7.securenetsystems.net/KCSM2"})
+	_, ps := setup(t, playerState{Status: "play", Service: "webradio", URI: "http://ice7.securenetsystems.net/KCSM2"})
 	resp, err := http.Get(ps.URL + radio.PathState)
 	if err != nil {
 		t.Fatal(err)
@@ -142,7 +142,7 @@ func TestOtherProvidersStationKeepsURI(t *testing.T) {
 }
 
 func TestEventsPushChanges(t *testing.T) {
-	_, ps := setup(t, volumioState{Status: "stop", Volume: 30})
+	_, ps := setup(t, playerState{Status: "stop", Volume: 30})
 	resp, err := http.Get(ps.URL + radio.PathEvents)
 	if err != nil {
 		t.Fatal(err)
