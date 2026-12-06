@@ -7,6 +7,8 @@ volume slider, made for the workstation Pis' touch displays.
 It runs on Raspberry Pi (Raspberry Pi OS 13 trixie, arm64, labwc), macOS and
 Windows. It needs no setup: it finds the stations on the network by itself.
 
+![Ranger Radio 0.3.0 playing DEF CON Radio, with station tiles from Bellatrix, Rigel and Vega](docs/RangerRadio-0.3.0.png)
+
 ## How it fits together
 
 ```
