@@ -73,6 +73,14 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - name: NSIS, for the Windows installer
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            "C:\Program Files (x86)\NSIS" | Out-File -FilePath $env:GITHUB_PATH -Append
+          }
       - name: Install Wails
         run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
       - name: Build
@@ -81,6 +89,7 @@ jobs:
           rev=$(git rev-parse --short HEAD)
           tags=()
           [[ -n "${{ matrix.tags }}" ]] && tags=(-tags "${{ matrix.tags }}")
+          [[ "${{ runner.os }}" == Windows ]] && tags+=(-nsis)
           wails build -platform "${{ matrix.platform }}" "${tags[@]}" \
             -ldflags "-X 'main.gitRevision=$rev'"
       - name: Package
@@ -90,6 +99,10 @@ jobs:
           out="dist/RangerRadio-$VERSION-${{ matrix.name }}"
           case "${{ runner.os }}" in
             Windows)
+              # The installer (Program Files, Start menu and desktop
+              # shortcuts, WebView2 if missing, a firewall rule for mDNS) and
+              # the bare .exe for anyone who would rather not install.
+              mv build/bin/rangerradio-amd64-installer.exe "$out-setup.exe"
               mv build/bin/rangerradio.exe "build/bin/RangerRadio.exe"
               (cd build/bin && 7z a "../../$out.zip" RangerRadio.exe) ;;
             Linux)
