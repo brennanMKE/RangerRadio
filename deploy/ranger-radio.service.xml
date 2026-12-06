@@ -10,7 +10,7 @@
     <txt-record>api=1</txt-record>
     <txt-record>url=http://vega.local:8765</txt-record>
     <txt-record>name=Vega</txt-record>
-    <txt-record>tagline=Fireside Jazz</txt-record>
+    <txt-record>tagline=Hack the Grove</txt-record>
     <txt-record>output=Front Speakers</txt-record>
     <txt-record>output_id=192.168.88.32</txt-record>
     <txt-record>repo=https://github.com/brennanMKE/RangerRadio</txt-record>

@@ -65,11 +65,11 @@ Each station Pi offers a few stations with its own taste. All three play through
 {| class="wikitable"
 ! Pi !! Taste !! Stations
 |-
-| '''Vega''' || Fireside Jazz || KCSM Jazz 91.1 (San Mateo) · Sonic Universe (SomaFM) · Secret Agent (SomaFM) · Jazz24 (KNKX) · Illinois Street Lounge (SomaFM)
+| '''Vega''' || Hack the Grove (rave and club) || DEF CON Radio · The Trip · cliqhop idm · PopTron · Beat Blender (all SomaFM) · dublab (Los Angeles)
 |-
-| '''Rigel''' || Trailhead Radio || BFF.fm (the Mission) · KALX 90.7 (UC Berkeley) · KUSF (USF) · KPOO 89.5 (Western Addition) · KZSU 90.1 (Stanford) · KFJC 89.7 (Foothill College)
+| '''Rigel''' || Trailhead Radio (Bay Area mix) || BFF.fm (the Mission) · KALX 90.7 (UC Berkeley) · KUSF (USF) · KPOO 89.5 (Western Addition) · KZSU 90.1 (Stanford) · KFJC 89.7 (Foothill College)
 |-
-| '''Bellatrix''' || Night Grove || Groove Salad · Fluid · Drone Zone · Deep Space One · Space Station Soma · SF 10-33 (all SomaFM)
+| '''Bellatrix''' || Night Grove (relaxed ambient) || Groove Salad · Fluid · Drone Zone · Deep Space One · Space Station Soma · SF 10-33 (all SomaFM)
 |}
 
 To suggest a station, ask a workshop admin. Adding one doesn't need a new app; see [[#Adding or changing a station|below]].
@@ -125,7 +125,7 @@ Settings in <code>provider.env</code>:
 |-
 | <code>NAME</code> || Vega || Name shown in the app
 |-
-| <code>TAGLINE</code> || Fireside Jazz || The Pi's taste, shown as "Vega · Fireside Jazz"
+| <code>TAGLINE</code> || Hack the Grove || The Pi's taste, shown as "Vega · Hack the Grove"
 |-
 | <code>VOLUMIO_URL</code> || http://192.168.88.32 || The Front Speakers' Volumio box
 |-
