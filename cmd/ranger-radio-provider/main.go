@@ -60,6 +60,7 @@ const (
 type config struct {
 	Listen       string
 	Name         string
+	Tagline      string
 	VolumioURL   string
 	OutputName   string
 	StationsFile string
@@ -70,6 +71,7 @@ func envConfig() (config, error) {
 	c := config{
 		Listen:       envOr("LISTEN", fmt.Sprintf(":%d", radio.DefaultPort)),
 		Name:         os.Getenv("NAME"),
+		Tagline:      os.Getenv("TAGLINE"),
 		VolumioURL:   strings.TrimRight(envOr("VOLUMIO_URL", "http://frontspeakers.local"), "/"),
 		OutputName:   envOr("OUTPUT_NAME", "Front Speakers"),
 		StationsFile: envOr("STATIONS_FILE", "/etc/ranger-radio/stations.json"),
@@ -350,7 +352,7 @@ func (p *provider) routes() http.Handler {
 	mux.HandleFunc("GET "+radio.PathHealth, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("GET "+radio.PathInfo, func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusOK, radio.Info{
-			Name: p.cfg.Name, Version: version, Repo: repoURL,
+			Name: p.cfg.Name, Tagline: p.cfg.Tagline, Version: version, Repo: repoURL,
 			Output: radio.Output{Name: p.cfg.OutputName, ID: outputID(p.cfg.VolumioURL)},
 		})
 	})

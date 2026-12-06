@@ -94,6 +94,7 @@ func (a *App) emit() {
 type ProviderView struct {
 	Key      string          `json:"key"`
 	Name     string          `json:"name"`
+	Tagline  string          `json:"tagline"`
 	Output   string          `json:"output"`
 	Address  string          `json:"address"`
 	Source   string          `json:"source"`
@@ -125,7 +126,7 @@ func (a *App) GetStatus() Status {
 			name = p.base
 		}
 		s.Providers = append(s.Providers, ProviderView{
-			Key: p.key, Name: name, Output: p.info.Output.Name, Address: p.base, Source: p.source,
+			Key: p.key, Name: name, Tagline: p.tagline(), Output: p.info.Output.Name, Address: p.base, Source: p.source,
 			Version: p.info.Version, Up: p.up, Error: p.err, Stations: p.stations,
 		})
 	}

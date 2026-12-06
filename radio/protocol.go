@@ -48,6 +48,7 @@ const (
 	TXTURL      = "url"       // http://vega.local:8765
 	TXTAPI      = "api"       // APIVersion
 	TXTName     = "name"      // "Vega"
+	TXTTagline  = "tagline"   // "Fireside Jazz": the provider's taste
 	TXTOutput   = "output"    // "Front Speakers"
 	TXTOutputID = "output_id" // the Volumio box's address, groups providers by speakers
 	TXTRepo     = "repo"      // https://github.com/brennanMKE/RangerRadio
@@ -57,6 +58,7 @@ const (
 // Info describes a provider.
 type Info struct {
 	Name    string `json:"name"`    // "Vega"
+	Tagline string `json:"tagline"` // "Fireside Jazz"
 	Version string `json:"version"` // the provider's build
 	Repo    string `json:"repo"`
 	Output  Output `json:"output"`

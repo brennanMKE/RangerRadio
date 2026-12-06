@@ -46,6 +46,16 @@ type provider struct {
 	up       bool
 	err      string
 	seen     time.Time // last mDNS sighting
+	txt      map[string]string
+}
+
+// tagline comes from the provider itself, else from its mDNS TXT record.
+// Caller holds App.mu.
+func (p *provider) tagline() string {
+	if p.info.Tagline != "" {
+		return p.info.Tagline
+	}
+	return p.txt[radio.TXTTagline]
 }
 
 // streamClient has no overall timeout, for the event stream; requests are
@@ -304,10 +314,12 @@ func (a *App) found(ctx context.Context, e *zeroconf.ServiceEntry) {
 		return
 	}
 	key := "mdns:" + e.Instance
+	txt := radio.ParseTXT(e.Text)
 	a.mu.Lock()
 	p, ok := a.providers[key]
 	if ok {
 		p.seen = time.Now()
+		p.txt = txt
 		moved := p.base != base
 		p.base = base
 		a.mu.Unlock()
@@ -318,6 +330,11 @@ func (a *App) found(ctx context.Context, e *zeroconf.ServiceEntry) {
 	}
 	a.mu.Unlock()
 	a.addProvider(ctx, key, "mdns", base)
+	a.mu.Lock()
+	if p := a.providers[key]; p != nil {
+		p.txt = txt
+	}
+	a.mu.Unlock()
 }
 
 func (a *App) addProvider(ctx context.Context, key, source, base string) {

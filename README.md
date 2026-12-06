@@ -44,6 +44,7 @@ Each provider Pi advertises `_rangerradio._tcp` on port 8765 with avahi (see
 | `url`       | `http://vega.local:8765`                        |
 | `api`       | `1`                                             |
 | `name`      | `Vega`                                          |
+| `tagline`   | `Fireside Jazz`                                 |
 | `output`    | `Front Speakers`                                |
 | `output_id` | `192.168.88.32`                                 |
 | `repo`      | `https://github.com/brennanMKE/RangerRadio`     |
@@ -87,6 +88,7 @@ Environment (on a Pi: `/etc/ranger-radio/provider.env`):
 |-----------------|--------------------------------------|
 | `LISTEN`        | `:8765`                              |
 | `NAME`          | the host name, capitalized: `Vega`   |
+| `TAGLINE`       | none; the provider's taste, e.g. `Fireside Jazz`, shown as "Vega · Fireside Jazz" |
 | `VOLUMIO_URL`   | `http://frontspeakers.local`. Use the IP: mDNS names don't resolve across the 88/89 subnets for plain HTTP clients |
 | `OUTPUT_NAME`   | `Front Speakers`                     |
 | `STATIONS_FILE` | `/etc/ranger-radio/stations.json`    |

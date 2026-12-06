@@ -284,6 +284,16 @@ input[type="range"]:disabled { opacity: 0.4; }
     font-size: 19px;
     font-weight: 700;
 }
+.provider-banner {
+    display: block;
+    width: 100%;
+    aspect-ratio: 3 / 1;
+    max-height: 160px;
+    object-fit: cover;
+    border-radius: 14px;
+    margin-bottom: 8px;
+}
+
 .provider-state { font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600; color: var(--bad); }
 .provider.down .station-grid { opacity: 0.55; }
 

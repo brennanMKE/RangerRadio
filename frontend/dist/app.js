@@ -120,7 +120,7 @@ function stationTile(p, s) {
 // state push, so tiles do not flicker or lose a press.
 function buildStations(providers) {
     const withStations = providers.filter((p) => (p.stations || []).length);
-    const key = JSON.stringify(withStations.map((p) => [p.key, p.name, p.stations.map((s) => [s.id, s.name, s.description])]));
+    const key = JSON.stringify(withStations.map((p) => [p.key, p.name, p.tagline, p.stations.map((s) => [s.id, s.name, s.description])]));
     if (key === stationsKey) return;
     stationsKey = key;
 
@@ -131,17 +131,24 @@ function buildStations(providers) {
         const group = document.createElement("section");
         group.className = "provider";
         group.dataset.provider = p.key;
+        // A banner for the provider's taste when this build has one
+        // (img/provider-vega.jpg); a plain heading when it does not.
+        const banner = document.createElement("img");
+        banner.className = "provider-banner";
+        banner.alt = "";
+        banner.src = "img/provider-" + encodeURIComponent(p.name.toLowerCase()) + ".jpg";
+        banner.addEventListener("error", () => banner.remove(), { once: true });
         const h = document.createElement("h3");
         h.className = "provider-name";
         const name = document.createElement("span");
-        name.textContent = p.name;
+        name.textContent = p.tagline ? p.name + " · " + p.tagline : p.name;
         const state = document.createElement("span");
         state.className = "provider-state";
         h.append(name, state);
         const grid = document.createElement("div");
         grid.className = "station-grid";
         for (const s of p.stations) grid.append(stationTile(p, s));
-        group.append(h, grid);
+        group.append(banner, h, grid);
         el.stations.append(group);
     }
 }
