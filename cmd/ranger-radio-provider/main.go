@@ -170,7 +170,8 @@ func newOutput(cfg config) output {
 	if cfg.OutputMode == "mpd" {
 		return &mpd{addr: cfg.MPDAddr, password: cfg.MPDPassword, timeout: 5 * time.Second}
 	}
-	return &volumio{base: cfg.VolumioURL, http: &http.Client{Timeout: 8 * time.Second}}
+	return &volumio{base: cfg.VolumioURL, http: &http.Client{Timeout: 8 * time.Second,
+		Transport: &http.Transport{DialContext: dialContext}}}
 }
 
 // --- Volumio ----------------------------------------------------------------
@@ -260,6 +261,7 @@ type provider struct {
 	mu      sync.Mutex
 	last    radio.State
 	hasLast bool
+	lastErr string // the output's last poll error, for the log
 	subs    map[chan radio.State]struct{}
 
 	cmdMu sync.Mutex    // one Volumio command at a time
@@ -318,6 +320,20 @@ func (p *provider) poll(ctx context.Context) radio.State {
 		st = radio.State{Status: "stop", MaxVolume: p.cfg.MaxVolume, Error: p.cfg.OutputName + " is not answering", Updated: time.Now().Unix()}
 	} else {
 		st = p.toState(vs)
+	}
+	// Log when the output stops or starts answering, with the reason, once.
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	p.mu.Lock()
+	logIt := msg != p.lastErr
+	p.lastErr = msg
+	p.mu.Unlock()
+	if logIt && msg != "" {
+		log.Printf("%s is not answering (%s): %s", p.cfg.OutputName, p.out.Where(), msg)
+	} else if logIt {
+		log.Printf("%s is answering again (%s)", p.cfg.OutputName, p.out.Where())
 	}
 	p.setState(st, false)
 	return st

@@ -135,7 +135,7 @@ func (f *fakeMPD) do(cmd, arg string) string {
 func setupMPD(t *testing.T, password string, volume int) (*fakeMPD, *httptest.Server) {
 	t.Helper()
 	fm := startMPD(t, password, volume)
-	p := newProvider(config{Name: "Yoyo", OutputMode: "mpd", MPDAddr: fm.addr(), MPDPassword: password,
+	p := newProvider(config{Name: "Speaker", OutputMode: "mpd", MPDAddr: fm.addr(), MPDPassword: password,
 		OutputName: "Living Room", MaxVolume: 80, ImagesDir: t.TempDir()}, testStations)
 	ps := httptest.NewServer(p.routes())
 	t.Cleanup(ps.Close)
@@ -198,7 +198,7 @@ func TestMPDUnreachable(t *testing.T) {
 	ln, _ := net.Listen("tcp", "127.0.0.1:0")
 	addr := ln.Addr().String()
 	ln.Close()
-	p := newProvider(config{Name: "Yoyo", OutputMode: "mpd", MPDAddr: addr, OutputName: "Living Room", MaxVolume: 80, ImagesDir: t.TempDir()}, testStations)
+	p := newProvider(config{Name: "Speaker", OutputMode: "mpd", MPDAddr: addr, OutputName: "Living Room", MaxVolume: 80, ImagesDir: t.TempDir()}, testStations)
 	st := p.poll(t.Context())
 	if st.Reachable || st.Error == "" {
 		t.Errorf("state with MPD down: %+v", st)
@@ -224,5 +224,13 @@ func TestMPDVolumeRetriedWhenOverwritten(t *testing.T) {
 	}
 	if got := fm.log(); len(got) != 3 {
 		t.Errorf("setvol calls: %q, want 3", got)
+	}
+}
+
+func TestIsLocalName(t *testing.T) {
+	for host, want := range map[string]bool{"speaker.local": true, "Speaker.LOCAL.": true, "speaker": false, "example.com": false, "10.0.0.5": false} {
+		if got := isLocalName(host); got != want {
+			t.Errorf("isLocalName(%q) = %v", host, got)
+		}
 	}
 }

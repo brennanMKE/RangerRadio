@@ -95,7 +95,7 @@ Environment (on a Pi: `/etc/ranger-radio/provider.env`):
 | `TAGLINE`       | none; the provider's taste, e.g. `Hack the Grove`, shown as "Vega · Hack the Grove" |
 | `OUTPUT_MODE`   | `volumio` (default), or `mpd` for a plain Pi playing through its own sound card |
 | `VOLUMIO_URL`   | `http://frontspeakers.local`, for `volumio`. Use the IP: mDNS names don't resolve across the 88/89 subnets for plain HTTP clients |
-| `MPD_ADDR`      | `localhost:6600`, for `mpd`: the MPD server's `host:port` |
+| `MPD_ADDR`      | `localhost:6600`, for `mpd`: the MPD server's `host:port`, e.g. `speaker.local:6600`. The provider resolves `.local` names over mDNS itself (its static build can't use nss-mdns); give every provider sharing one MPD the same name, since its host is the `output.id` |
 | `MPD_PASSWORD`  | none; MPD's `password`, if it has one |
 | `OUTPUT_NAME`   | `Front Speakers`                     |
 | `STATIONS_FILE` | `/etc/ranger-radio/stations.json`    |

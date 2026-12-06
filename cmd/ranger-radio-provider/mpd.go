@@ -125,8 +125,9 @@ var (
 // and returns the "key: value" lines of all their answers (later keys win).
 // A command list ("command_list_begin" ... "command_list_end") gets one OK.
 func (m *mpd) run(ctx context.Context, cmds ...string) (map[string]string, error) {
-	d := net.Dialer{Timeout: m.timeout}
-	conn, err := d.DialContext(ctx, "tcp", m.addr)
+	dctx, cancel := context.WithTimeout(ctx, m.timeout)
+	defer cancel()
+	conn, err := dialContext(dctx, "tcp", m.addr)
 	if err != nil {
 		return nil, err
 	}

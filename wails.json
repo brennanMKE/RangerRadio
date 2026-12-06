@@ -8,7 +8,7 @@
   "wailsjsdir": "./frontend",
   "info": {
     "productName": "Ranger Radio",
-    "productVersion": "0.4.1",
+    "productVersion": "0.4.2",
     "comments": "Pick a radio station and play it on Sequoia Fabrica's Front Speakers",
     "companyName": "Sequoia Fabrica",
     "copyright": "Copyright © 2026 Brennan Stehling"
