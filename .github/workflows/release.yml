@@ -1,0 +1,148 @@
+# Builds Ranger Radio for macOS, Windows and Linux arm64 (the workstation
+# Pis), plus the relay for vega, and attaches them to a GitHub release.
+#
+# Push a tag that matches wails.json's productVersion to publish:
+#   git tag v0.1.0 && git push origin v0.1.0
+# Run it by hand (workflow_dispatch) to build without publishing; the files are
+# then left as workflow artifacts.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # Wails 2.13's CLI cannot read Go 1.27 export data; see build-mac.sh.
+  GO_VERSION: "1.25.5"
+  WAILS_VERSION: "v2.13.0"
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Read the version, and match it against the tag
+        id: v
+        run: |
+          version=$(jq -r .info.productVersion wails.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match wails.json productVersion $version"
+            exit 1
+          fi
+      - name: Vet and test (the relay and protocol need no webkit)
+        run: |
+          go vet ./radio/... ./cmd/...
+          go test ./radio/... ./cmd/...
+
+  build:
+    needs: check
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            name: macos-universal
+            platform: darwin/universal
+          - os: windows-latest
+            name: windows-amd64
+            platform: windows/amd64
+          - os: ubuntu-24.04-arm
+            name: linux-arm64
+            platform: linux/arm64
+            tags: webkit2_41
+    runs-on: ${{ matrix.os }}
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Linux build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev pkg-config
+      - name: Install Wails
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@${{ env.WAILS_VERSION }}
+      - name: Build
+        shell: bash
+        run: |
+          rev=$(git rev-parse --short HEAD)
+          tags=()
+          [[ -n "${{ matrix.tags }}" ]] && tags=(-tags "${{ matrix.tags }}")
+          wails build -platform "${{ matrix.platform }}" "${tags[@]}" \
+            -ldflags "-X 'main.gitRevision=$rev'"
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p dist
+          out="dist/RangerRadio-$VERSION-${{ matrix.name }}"
+          case "${{ runner.os }}" in
+            macOS)
+              # Same rename as build-mac.sh; see there for why.
+              mv build/bin/rangerradio.app "build/bin/Ranger Radio.app"
+              ditto -c -k --keepParent "build/bin/Ranger Radio.app" "$out.zip" ;;
+            Windows)
+              mv build/bin/rangerradio.exe "build/bin/RangerRadio.exe"
+              (cd build/bin && 7z a "../../$out.zip" RangerRadio.exe) ;;
+            Linux)
+              mkdir -p "$out"
+              cp build/bin/rangerradio rangerradio.desktop build/rangerradio-256.png README.md LICENSE "$out/"
+              tar -C dist -czf "$out.tar.gz" "$(basename "$out")"
+              rm -rf "$out" ;;
+          esac
+          ls -l dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.name }}
+          path: dist/*
+
+  relay:
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+      - name: Build the relay for vega (Pi Zero W, armv6)
+        run: |
+          mkdir -p dist
+          CGO_ENABLED=0 GOOS=linux GOARCH=arm GOARM=6 go build -trimpath -ldflags "-s -w" \
+            -o dist/ranger-radio-relay-linux-armv6 ./cmd/ranger-radio-relay
+          cp deploy/stations.json dist/stations.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: relay
+          path: dist/*
+
+  publish:
+    if: github.ref_type == 'tag'
+    needs: [check, build, relay]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Ranger Radio ${{ needs.check.outputs.version }}" \
+            --generate-notes
