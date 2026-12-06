@@ -1,0 +1,181 @@
+''This page is kept in the Ranger Radio repository as <code>docs/wiki.mediawiki</code>. Update it there and paste it here again, so the two stay the same.''
+
+'''Ranger Radio''' picks a Bay Area radio station and plays it on the shop's '''Front Speakers'''. Anyone can use it from the touchscreen workstations (greenpi and rainbowpi), or from a Mac or Windows laptop on the workshop network. It needs no account, password or setup.
+
+[https://github.com/brennanMKE/RangerRadio Source code on GitHub] · [https://github.com/brennanMKE/RangerRadio/releases Downloads (releases)]
+
+__TOC__
+
+== Using it ==
+
+Open '''Ranger Radio''' from the menu or the desktop.
+
+* '''Pick a station''' by tapping its tile. The stations are grouped by the Pi that offers them: see [[#Stations|Stations]].
+* '''Pause''', '''Play''' and '''Stop''' are at the top, beside what's playing now.
+* '''Volume''': drag the slider or use '''−''' and '''+'''. It stops at '''80''' on purpose, so the shop doesn't get blasted.
+* The top of the window always shows what the Front Speakers are '''really''' doing, whoever started it. If someone is playing music from a phone with AirPlay, Ranger Radio says so. Picking a station takes over from them, so check the room first.
+
+The dot at the top right shows the connection:
+
+{| class="wikitable"
+! Dot !! Says !! Meaning
+|-
+| Green || ''3 providers'' (or a Pi's name) || All good.
+|-
+| Amber || ''searching…'' || Looking for the station Pis; give it a few seconds.
+|-
+| Amber || ''speakers offline'' || The station Pis can't reach the Front Speakers. Check that the speakers' Volumio box is powered on.
+|-
+| Red || ''no providers'' || No station Pis found. You're probably not on the workshop network.
+|-
+| Red || ''can't connect'' || The station Pis were found, but this network won't let you connect to them. A guest Wi-Fi does this. Join the main workshop network.
+|}
+
+== Installing it on your own computer ==
+
+Download from the [https://github.com/brennanMKE/RangerRadio/releases latest release]. You must be on the workshop network for it to find the stations.
+
+=== Mac ===
+# Download <code>RangerRadio-''version''-macos-universal.dmg</code> (works on Apple silicon and Intel Macs).
+# Open it and drag '''Ranger Radio''' onto '''Applications'''.
+# Open it from Applications. It's signed and notarized by Apple, so it opens without a warning.
+# If macOS asks to let Ranger Radio '''find devices on your local network''', click '''Allow'''. It can't find the stations without it.
+
+=== Windows ===
+# Download <code>RangerRadio-''version''-windows-amd64-setup.exe</code>.
+# Run it. Windows warns because the installer isn't signed: click '''More info''', then '''Run anyway'''.
+# It installs to <code>C:\Program Files\Ranger Radio\RangerRadio.exe</code> and adds Start menu and desktop shortcuts. It also lets the app through the firewall on private networks, which it needs to find the stations.
+# To remove it, use '''Settings → Apps → Installed apps → Ranger Radio → Uninstall'''.
+
+To add a desktop shortcut by hand, drag Ranger Radio from the Start menu onto the desktop. Or right-click <code>RangerRadio.exe</code> and choose '''Show more options → Send to → Desktop (create shortcut)'''.
+
+To update, run the newer installer; it replaces the old version.
+
+=== The workstation Pis ===
+greenpi and rainbowpi are set up by the workshop's '''pi-fleet''' Ansible playbooks, so there's nothing to install by hand.
+
+== Stations ==
+
+Each station Pi offers a few stations with its own taste. All three play through the same Front Speakers.
+
+{| class="wikitable"
+! Pi !! Taste !! Stations
+|-
+| '''Vega''' || Fireside Jazz || KCSM Jazz 91.1 (San Mateo) · Sonic Universe (SomaFM) · Secret Agent (SomaFM) · Jazz24 (KNKX) · Illinois Street Lounge (SomaFM)
+|-
+| '''Rigel''' || Trailhead Radio || BFF.fm (the Mission) · KALX 90.7 (UC Berkeley) · KUSF (USF) · KPOO 89.5 (Western Addition) · KZSU 90.1 (Stanford) · KFJC 89.7 (Foothill College)
+|-
+| '''Bellatrix''' || Night Grove || Groove Salad · Fluid · Drone Zone · Deep Space One · Space Station Soma · SF 10-33 (all SomaFM)
+|}
+
+To suggest a station, ask a workshop admin. Adding one doesn't need a new app; see [[#Adding or changing a station|below]].
+
+== How it works ==
+
+<pre>
+ Ranger Radio app                 Station Pis ("providers")        Front Speakers
+ (greenpi, rainbowpi,     HTTP    Vega       192.168.89.223   HTTP  Volumio 3
+  Macs, Windows)        ───────▶  Rigel      192.168.89.80   ─────▶ 192.168.88.32
+                        ◀───────  Bellatrix  192.168.89.224         (plays the stream
+   finds them by mDNS     live                                       itself)
+   (Bonjour)              updates
+</pre>
+
+* Each '''station Pi''' (a Pi Zero W) runs a small service, '''ranger-radio-provider''', that offers its stations. It's the only thing that talks to the Front Speakers' '''Volumio''' box. Volumio fetches the radio stream from the internet itself; no audio passes through the Pis.
+* The '''app''' finds the station Pis automatically with '''mDNS''' (Bonjour, service type <code>_rangerradio._tcp</code>), shows their stations, and sends your taps to the right Pi.
+* A station Pi caps the volume at 80. If someone left the speakers loud, it turns them down to 80 before starting a station.
+* Each Pi gets live updates from Volumio, so every screen shows the same thing within a couple of seconds.
+
+=== Network requirements ===
+* The app must be able to '''reach the station Pis on TCP port 8765''' and receive '''mDNS''' (UDP 5353).
+* The '''Sequoia Fabrica Guest''' Wi-Fi passes mDNS but blocks traffic to the main network. On it, the app finds the Pis but can't connect, and says so.
+* The station Pis must reach Volumio at <code>http://192.168.88.32</code>. They use its IP address, because <code>.local</code> names don't resolve across the 88/89 subnets.
+
+== Administration ==
+
+=== Station Pis (providers) ===
+Vega, Rigel and Bellatrix are managed by '''pi-fleet''' (group <code>radio_relay</code>). Don't edit them by hand except to diagnose; re-run the playbook instead.
+
+{| class="wikitable"
+! What !! Where
+|-
+| Service || <code>ranger-radio-provider.service</code> (systemd)
+|-
+| Program || <code>/usr/local/bin/ranger-radio-provider</code>
+|-
+| Settings || <code>/etc/ranger-radio/provider.env</code> (see below)
+|-
+| Station list || <code>/etc/ranger-radio/stations.json</code>
+|-
+| mDNS advert || <code>/etc/avahi/services/ranger-radio.service</code>
+|-
+| Logs || <code>journalctl -u ranger-radio-provider</code>
+|}
+
+Settings in <code>provider.env</code>:
+
+{| class="wikitable"
+! Setting !! Example !! Meaning
+|-
+| <code>NAME</code> || Vega || Name shown in the app
+|-
+| <code>TAGLINE</code> || Fireside Jazz || The Pi's taste, shown as "Vega · Fireside Jazz"
+|-
+| <code>VOLUMIO_URL</code> || http://192.168.88.32 || The Front Speakers' Volumio box
+|-
+| <code>OUTPUT_NAME</code> || Front Speakers || Name of the speakers in the app
+|-
+| <code>MAX_VOLUME</code> || 80 || Volume ceiling, 1–100
+|-
+| <code>LISTEN</code> || :8765 || Port the service listens on
+|-
+| <code>STATIONS_FILE</code> || /etc/ranger-radio/stations.json || The station list
+|}
+
+Quick checks, from any computer on the main network:
+<pre>
+curl http://vega.local:8765/healthz        # "ok"
+curl http://vega.local:8765/api/info       # name, tagline, version
+curl http://vega.local:8765/api/stations   # this Pi's stations
+curl http://vega.local:8765/api/state      # what the speakers are doing
+dns-sd -B _rangerradio._tcp local          # Mac: list the station Pis
+avahi-browse -rt _rangerradio._tcp         # Linux: the same
+</pre>
+
+=== Adding or changing a station ===
+# Edit <code>deploy/stations.json</code> in the Ranger Radio repository. Each station needs a unique <code>id</code> (short, lowercase), a <code>name</code>, a <code>description</code> and the stream <code>uri</code> (http or https).
+# Check that the stream plays. Some stations, like SomaFM, refuse curl's default user agent but work fine in Volumio.
+# Re-run pi-fleet for the station Pi that should offer it. The app picks up the change within seconds, with no new app release.
+# For a picture on its tile, add <code>frontend/dist/img/station-''id''.jpg</code> (300×300) to the app and make a new release. Until then the tile shows the station's first letter.
+
+=== Changing the volume limit ===
+Set <code>MAX_VOLUME</code> in each Pi's <code>provider.env</code> (through pi-fleet) and restart the service. All three Pis should use the same value.
+
+If 80 sounds too quiet, check Volumio's own settings first (http://192.168.88.32 → '''Settings → Playback Options → Volume Options'''). The mixer type, volume curve and max volume level there decide how loud 80 actually is.
+
+=== Releases ===
+* A new version is published by pushing a tag <code>v''X.Y.Z''</code> that matches <code>productVersion</code> in <code>wails.json</code>. GitHub Actions then builds the Windows installer and app, the Linux arm64 app for the Pis, and the provider programs.
+* The Mac DMG is built, signed and notarized on a Mac with the workshop's Apple Developer ID: <code>./release-mac.sh --upload v''X.Y.Z''</code>. The Developer ID certificate expires on '''1 February 2027''' and must be renewed before the next Mac release after that date.
+
+== Troubleshooting ==
+
+{| class="wikitable"
+! Problem !! What to try
+|-
+| ''No providers found'' || Make sure you're on the main workshop network. On a Mac, check '''System Settings → Privacy & Security → Local Network''' and turn on Ranger Radio.
+|-
+| ''Can't connect'' || You're on a network that keeps devices apart, like the guest Wi-Fi. Switch to the main network.
+|-
+| A Pi's group says ''offline'' || That station Pi is down or restarting. Check it with <code>curl http://vega.local:8765/healthz</code> and <code>journalctl -u ranger-radio-provider</code>.
+|-
+| ''Speakers offline'' || The station Pis can't reach Volumio. Check the Front Speakers' box is on and that <code>http://192.168.88.32</code> opens.
+|-
+| A station won't play || Its stream may be down. Try it in a browser, then ask an admin to check or replace the stream address.
+|-
+| Too quiet at 80 || See [[#Changing the volume limit|Changing the volume limit]].
+|-
+| Someone else's music keeps taking over || Ranger Radio and AirPlay share the speakers; the last one to start wins.
+|}
+
+[[Category:Workshop equipment]]
+[[Category:Software]]
