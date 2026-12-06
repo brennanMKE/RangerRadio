@@ -116,6 +116,8 @@ are then ignored:
 ]
 ```
 
+![Several sets of speakers without Volumio: each station Pi lists the MPD speakers it can reach in speakers.json, and the app shows a picker; the controls name the picked speakers, and stations from a Pi that can't reach them are dimmed](docs/speakers.svg)
+
 `maxVolume` defaults to `MAX_VOLUME`, and an MPD entry may have a
 `password`. When the providers on the network reach more than one set between
 them, the app shows a speaker picker above the player. The controls act on the

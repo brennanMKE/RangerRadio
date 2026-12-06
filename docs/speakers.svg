@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 640" width="1000" height="640" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" role="img" aria-labelledby="title desc">
+  <title id="title">Several sets of speakers, no Volumio</title>
+  <desc id="desc">The Ranger Radio app shows a speaker picker. Two station Pis each list the speakers they can reach in speakers.json: Rigel reaches the Living Room, Vega reaches the Living Room and the Back Room. Each speaker is a Pi running MPD, which fetches the radio stream from the internet itself. The app sends play, pause and volume with the picked speaker named, and dims stations from a Pi that can't reach it.</desc>
+  <defs>
+    <marker id="a-amber" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#e0a83a"/></marker>
+    <marker id="a-green" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#6fd08c"/></marker>
+    <marker id="a-violet" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#b48cff"/></marker>
+    <marker id="a-teal" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#5cc8d6"/></marker>
+    <marker id="a-grey" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#c9d6cd"/></marker>
+  </defs>
+
+  <rect width="1000" height="640" rx="16" fill="#0e1411"/>
+  <text x="500" y="38" text-anchor="middle" font-size="20" font-weight="700" fill="#e8efe9">Several sets of speakers, no Volumio</text>
+  <text x="500" y="60" text-anchor="middle" font-size="13" fill="#9fb3a6">each speaker is a plain Pi running MPD; the app picks which one to play to</text>
+
+  <!-- App with the speaker picker -->
+  <rect x="30" y="100" width="220" height="380" rx="12" fill="#16201b" stroke="#2f4a3a"/>
+  <text x="140" y="130" text-anchor="middle" font-size="16" font-weight="700" fill="#e8efe9">Ranger Radio app</text>
+  <text x="140" y="149" text-anchor="middle" font-size="12" fill="#9fb3a6">Pi workstations, Macs, Windows</text>
+  <text x="48" y="182" font-size="11" fill="#9fb3a6" letter-spacing="1">SPEAKERS</text>
+  <rect x="48" y="192" width="88" height="44" rx="9" fill="#2a2614" stroke="#e0a83a"/>
+  <text x="92" y="211" text-anchor="middle" font-size="13" font-weight="700" fill="#e8efe9">Living Room</text>
+  <text x="92" y="227" text-anchor="middle" font-size="11" fill="#e0a83a">♪ playing</text>
+  <rect x="144" y="192" width="88" height="44" rx="9" fill="#16201b" stroke="#3c5446"/>
+  <text x="188" y="211" text-anchor="middle" font-size="13" font-weight="700" fill="#e8efe9">Back Room</text>
+  <text x="188" y="227" text-anchor="middle" font-size="11" fill="#9fb3a6">stopped</text>
+  <rect x="48" y="250" width="184" height="58" rx="9" fill="#1d2b24"/>
+  <text x="140" y="273" text-anchor="middle" font-size="13" fill="#e8efe9">play · pause · volume</text>
+  <text x="140" y="292" text-anchor="middle" font-size="12" fill="#9fb3a6">act on the picked speakers</text>
+  <rect x="48" y="318" width="184" height="58" rx="9" fill="#1d2b24"/>
+  <text x="140" y="341" text-anchor="middle" font-size="13" fill="#e8efe9">stations from a Pi that</text>
+  <text x="140" y="360" text-anchor="middle" font-size="13" fill="#e8efe9">can't reach them: dimmed</text>
+  <text x="140" y="410" text-anchor="middle" font-size="12" fill="#9fb3a6">the picker appears only when</text>
+  <text x="140" y="426" text-anchor="middle" font-size="12" fill="#9fb3a6">there's more than one set;</text>
+  <text x="140" y="442" text-anchor="middle" font-size="12" fill="#9fb3a6">each computer remembers its pick</text>
+
+  <!-- App <-> provider lanes -->
+  <line x1="420" y1="215" x2="256" y2="215" stroke="#b48cff" stroke-width="2" stroke-dasharray="6 5" marker-end="url(#a-violet)"/>
+  <text x="338" y="207" text-anchor="middle" font-size="12" fill="#b48cff">mDNS · finds the Pis</text>
+  <line x1="250" y1="270" x2="414" y2="270" stroke="#e0a83a" stroke-width="2.5" marker-end="url(#a-amber)"/>
+  <text x="338" y="254" text-anchor="middle" font-size="12" fill="#e0a83a">HTTP · play, pause, volume</text>
+  <text x="338" y="290" text-anchor="middle" font-size="11" fill="#9fb3a6">naming the picked speakers</text>
+  <line x1="420" y1="340" x2="256" y2="340" stroke="#6fd08c" stroke-width="2.5" marker-end="url(#a-green)"/>
+  <text x="338" y="332" text-anchor="middle" font-size="12" fill="#6fd08c">SSE · every speaker's state</text>
+  <line x1="420" y1="395" x2="256" y2="395" stroke="#5cc8d6" stroke-width="2" marker-end="url(#a-teal)"/>
+  <text x="338" y="387" text-anchor="middle" font-size="12" fill="#5cc8d6">HTTP · station pictures</text>
+  <text x="338" y="430" text-anchor="middle" font-size="12" fill="#9fb3a6">all on port 8765</text>
+
+  <!-- Bracket to the providers -->
+  <path d="M420,180 L420,415 M420,180 L440,180 M420,415 L440,415" fill="none" stroke="#5b7a68" stroke-width="2"/>
+
+  <!-- Providers -->
+  <rect x="440" y="120" width="200" height="120" rx="12" fill="#16201b" stroke="#e0a83a"/>
+  <text x="540" y="148" text-anchor="middle" font-size="17" font-weight="700" fill="#e8efe9">Rigel</text>
+  <text x="540" y="168" text-anchor="middle" font-size="13" fill="#e0a83a">Trailhead Radio</text>
+  <text x="540" y="196" text-anchor="middle" font-size="11" fill="#9fb3a6">speakers.json:</text>
+  <text x="540" y="213" text-anchor="middle" font-size="12" fill="#e8efe9">Living Room</text>
+
+  <rect x="440" y="355" width="200" height="120" rx="12" fill="#16201b" stroke="#ff4fb0"/>
+  <text x="540" y="383" text-anchor="middle" font-size="17" font-weight="700" fill="#e8efe9">Vega</text>
+  <text x="540" y="403" text-anchor="middle" font-size="13" fill="#ff4fb0">Hack the Grove</text>
+  <text x="540" y="431" text-anchor="middle" font-size="11" fill="#9fb3a6">speakers.json:</text>
+  <text x="540" y="448" text-anchor="middle" font-size="12" fill="#e8efe9">Living Room, Back Room</text>
+
+  <text x="540" y="505" text-anchor="middle" font-size="12" fill="#9fb3a6">ranger-radio-provider</text>
+  <text x="540" y="521" text-anchor="middle" font-size="12" fill="#9fb3a6">first speaker listed is its default</text>
+
+  <!-- Providers -> MPD speakers -->
+  <line x1="640" y1="180" x2="752" y2="180" stroke="#5cc8d6" stroke-width="2.5" marker-end="url(#a-teal)"/>
+  <line x1="640" y1="395" x2="752" y2="210" stroke="#5cc8d6" stroke-width="2.5" marker-end="url(#a-teal)"/>
+  <line x1="640" y1="425" x2="752" y2="425" stroke="#5cc8d6" stroke-width="2.5" marker-end="url(#a-teal)"/>
+  <text x="700" y="468" text-anchor="middle" font-size="12" fill="#5cc8d6">MPD protocol</text>
+  <text x="700" y="484" text-anchor="middle" font-size="12" fill="#9fb3a6">TCP 6600</text>
+  <text x="700" y="500" text-anchor="middle" font-size="12" fill="#9fb3a6">speaker.local names</text>
+  <text x="700" y="516" text-anchor="middle" font-size="12" fill="#9fb3a6">found over mDNS</text>
+
+  <!-- Speakers -->
+  <rect x="760" y="120" width="210" height="120" rx="12" fill="#16201b" stroke="#5cc8d6"/>
+  <text x="865" y="152" text-anchor="middle" font-size="16" font-weight="700" fill="#e8efe9">Living Room</text>
+  <text x="865" y="174" text-anchor="middle" font-size="12" fill="#9fb3a6">a Pi running MPD</text>
+  <text x="865" y="192" text-anchor="middle" font-size="12" fill="#9fb3a6">USB sound card</text>
+  <text x="865" y="218" text-anchor="middle" font-size="12" fill="#5cc8d6">reached by Rigel and Vega</text>
+
+  <rect x="760" y="365" width="210" height="120" rx="12" fill="#16201b" stroke="#5cc8d6"/>
+  <text x="865" y="397" text-anchor="middle" font-size="16" font-weight="700" fill="#e8efe9">Back Room</text>
+  <text x="865" y="419" text-anchor="middle" font-size="12" fill="#9fb3a6">a Pi running MPD</text>
+  <text x="865" y="437" text-anchor="middle" font-size="12" fill="#9fb3a6">PipeWire output</text>
+  <text x="865" y="463" text-anchor="middle" font-size="12" fill="#5cc8d6">reached by Vega only</text>
+
+  <!-- Internet radio, fetched by each speaker Pi -->
+  <rect x="760" y="270" width="210" height="64" rx="12" fill="#16201b" stroke="#2f4a3a"/>
+  <text x="865" y="296" text-anchor="middle" font-size="14" font-weight="700" fill="#e8efe9">Internet radio</text>
+  <text x="865" y="316" text-anchor="middle" font-size="12" fill="#9fb3a6">SomaFM, KALX, BFF.fm, …</text>
+  <line x1="865" y1="270" x2="865" y2="247" stroke="#c9d6cd" stroke-width="2.5" marker-end="url(#a-grey)"/>
+  <line x1="865" y1="334" x2="865" y2="358" stroke="#c9d6cd" stroke-width="2.5" marker-end="url(#a-grey)"/>
+  <text x="935" y="262" text-anchor="middle" font-size="11" fill="#9fb3a6">stream</text>
+  <text x="935" y="350" text-anchor="middle" font-size="11" fill="#9fb3a6">stream</text>
+
+  <!-- Footer -->
+  <text x="500" y="572" text-anchor="middle" font-size="13" fill="#9fb3a6">Each station Pi lists the speakers it can reach; several Pis can share a set, matched by its host.</text>
+  <text x="500" y="594" text-anchor="middle" font-size="13" fill="#9fb3a6">A speaker can be MPD or Volumio, each with its own volume limit. No audio passes through the station Pis.</text>
+  <text x="500" y="616" text-anchor="middle" font-size="13" fill="#9fb3a6">Mix them freely: the workshop's Volumio setup is the same picture with one set of speakers.</text>
+</svg>

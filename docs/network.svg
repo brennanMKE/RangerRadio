@@ -10,7 +10,7 @@
   </defs>
 
   <rect width="1000" height="620" rx="16" fill="#0e1411"/>
-  <text x="500" y="38" text-anchor="middle" font-size="20" font-weight="700" fill="#e8efe9">How Ranger Radio works on the network</text>
+  <text x="500" y="38" text-anchor="middle" font-size="20" font-weight="700" fill="#e8efe9">How Ranger Radio works on the network: the workshop, one set of speakers on Volumio</text>
 
   <!-- GitHub Releases -->
   <rect x="30" y="62" width="200" height="58" rx="10" fill="#16201b" stroke="#2f4a3a"/>
