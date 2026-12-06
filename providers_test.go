@@ -87,3 +87,24 @@ func TestRouting(t *testing.T) {
 		t.Error("no provider up should be an error")
 	}
 }
+
+func TestUnescapeDNS(t *testing.T) {
+	for in, want := range map[string]string{
+		`Ranger\ Radio\ on\ Vega`: "Ranger Radio on Vega",
+		`Ranger\032Radio`:         "Ranger Radio",
+		`a\.b\\c`:                 `a.b\c`,
+		"plain":                   "plain",
+	} {
+		if got := unescapeDNS(in); got != want {
+			t.Errorf("%q: got %q, want %q", in, got, want)
+		}
+	}
+	p := &provider{key: "mdns:Ranger Radio on Vega"}
+	if got := p.label(); got != "Vega" {
+		t.Errorf("label: %q", got)
+	}
+	p.txt = map[string]string{"name": "Vega (TXT)"}
+	if got := p.label(); got != "Vega (TXT)" {
+		t.Errorf("TXT label: %q", got)
+	}
+}

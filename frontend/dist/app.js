@@ -118,9 +118,16 @@ function stationTile(p, s) {
 // One group per provider, named after it ("Vega"), each with its own grid.
 // Rebuilt only when the providers or their stations change, not on every
 // state push, so tiles do not flicker or lose a press.
+// A provider found over mDNS that cannot be reached (a guest network that
+// passes mDNS but not traffic, say) still gets a group, saying so, rather
+// than vanishing.
+function unreachable(p) {
+    return !p.up && !(p.stations || []).length && !!p.error;
+}
+
 function buildStations(providers) {
-    const withStations = providers.filter((p) => (p.stations || []).length);
-    const key = JSON.stringify(withStations.map((p) => [p.key, p.name, p.tagline, p.stations.map((s) => [s.id, s.name, s.description])]));
+    const withStations = providers.filter((p) => (p.stations || []).length || unreachable(p));
+    const key = JSON.stringify(withStations.map((p) => [p.key, p.name, p.tagline, unreachable(p), (p.stations || []).map((s) => [s.id, s.name, s.description])]));
     if (key === stationsKey) return;
     stationsKey = key;
 
@@ -147,8 +154,15 @@ function buildStations(providers) {
         h.append(name, state);
         const grid = document.createElement("div");
         grid.className = "station-grid";
-        for (const s of p.stations) grid.append(stationTile(p, s));
+        for (const s of (p.stations || [])) grid.append(stationTile(p, s));
         group.append(banner, h, grid);
+        if (unreachable(p)) {
+            const why = document.createElement("p");
+            why.className = "provider-why";
+            why.textContent = "Found " + p.name + " on the network, but can't connect to it at " +
+                p.address.replace(/^https?:\/\//, "") + ". This network may keep devices apart (a guest Wi-Fi does).";
+            group.append(why);
+        }
         el.stations.append(group);
     }
 }
@@ -193,7 +207,7 @@ function render() {
 
     if (s.searching) setConn("warn", "searching…", "Looking for Ranger Radio providers on the network");
     else if (!providers.length) setConn("bad", "no providers");
-    else if (!up.length) setConn("bad", "providers offline");
+    else if (!up.length) setConn("bad", providers.every(unreachable) ? "can't connect" : "providers offline");
     else if (st && !reachable) setConn("warn", "speakers offline", st.error);
     else setConn("ok", up.length === 1 ? up[0].name : up.length + " providers",
         up.map((p) => p.name + " · " + p.address).join("\n"));
@@ -286,6 +300,11 @@ function renderNotice(s, st, providers, up, output) {
     } else if (!providers.length) {
         msg = "No Ranger Radio providers found. Are you on the workshop network?" +
             (s.mdnsError ? " (mDNS: " + s.mdnsError + ")" : "");
+        bad = true;
+    } else if (!up.length && providers.every(unreachable)) {
+        msg = "Found " + providers.map((p) => p.name).join(", ") + " on the network, but can't connect to " +
+            (providers.length === 1 ? "it" : "them") + ". This network may keep devices apart, like a guest Wi-Fi. " +
+            "Connect to the workshop's main network.";
         bad = true;
     } else if (!up.length) {
         msg = "The Ranger Radio providers (" + providers.map((p) => p.name).join(", ") + ") aren't answering. They'll reconnect when they're back.";

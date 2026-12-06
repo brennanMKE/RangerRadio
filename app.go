@@ -78,7 +78,7 @@ func (a *App) addListed(ctx context.Context) {
 	a.mu.Unlock()
 	for _, base := range append(list, envProviders()...) {
 		if n, err := normalizeProvider(base); err == nil {
-			a.addProvider(ctx, "url:"+n, "settings", n)
+			a.addProvider(ctx, "url:"+n, "settings", n, nil)
 		}
 	}
 }
@@ -121,10 +121,7 @@ func (a *App) GetStatus() Status {
 	s.Searching = !a.browsed && len(a.providers) == 0
 
 	for _, p := range a.providers {
-		name := p.info.Name
-		if name == "" {
-			name = p.base
-		}
+		name := p.label()
 		s.Providers = append(s.Providers, ProviderView{
 			Key: p.key, Name: name, Tagline: p.tagline(), Output: p.info.Output.Name, Address: p.base, Source: p.source,
 			Version: p.info.Version, Up: p.up, Error: p.err, Stations: p.stations,

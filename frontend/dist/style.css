@@ -294,6 +294,8 @@ input[type="range"]:disabled { opacity: 0.4; }
     margin-bottom: 8px;
 }
 
+.provider-why { margin: 0; color: var(--muted); font-size: 15px; line-height: 1.4; }
+
 .provider-state { font-family: system-ui, sans-serif; font-size: 13px; font-weight: 600; color: var(--bad); }
 .provider.down .station-grid { opacity: 0.55; }
 

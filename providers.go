@@ -49,6 +49,22 @@ type provider struct {
 	txt      map[string]string
 }
 
+// label is the provider's display name: from the provider, else its mDNS
+// TXT name, else the instance name ("Ranger Radio on vega"), else its
+// address. Caller holds App.mu, or the provider is not yet shared.
+func (p *provider) label() string {
+	switch {
+	case p.info.Name != "":
+		return p.info.Name
+	case p.txt[radio.TXTName] != "":
+		return p.txt[radio.TXTName]
+	case strings.HasPrefix(p.key, "mdns:"):
+		// "Ranger Radio on Vega" is the avahi file's instance name.
+		return strings.TrimPrefix(strings.TrimPrefix(p.key, "mdns:"), "Ranger Radio on ")
+	}
+	return strings.TrimPrefix(strings.TrimPrefix(p.base, "http://"), "https://")
+}
+
 // tagline comes from the provider itself, else from its mDNS TXT record.
 // Caller holds App.mu.
 func (p *provider) tagline() string {
@@ -129,12 +145,15 @@ func (a *App) watch(ctx context.Context, p *provider) {
 		if ctx.Err() != nil {
 			return
 		}
+		// Log the first failure and every change in why, not each retry: a
+		// provider found over mDNS but unreachable (a guest network that
+		// reflects mDNS but does not route) must show up in the log.
 		a.mu.Lock()
-		changed := p.up
+		wasUp, before := p.up, p.err
 		p.up, p.err = false, errText(err)
 		a.mu.Unlock()
-		if changed {
-			log.Printf("provider %s (%s) down: %v", p.key, base, err)
+		if wasUp || before != errText(err) {
+			log.Printf("provider %s at %s unreachable: %v", p.label(), base, err)
 			a.emit()
 		}
 		select {
@@ -164,7 +183,7 @@ func (a *App) follow(ctx context.Context, p *provider, base string) error {
 	a.mu.Lock()
 	p.info, p.stations, p.up, p.err = info, stations, true, ""
 	a.mu.Unlock()
-	log.Printf("provider %s at %s: %d stations", info.Name, base, len(stations))
+	log.Printf("connected to %s at %s: %d stations", info.Name, base, len(stations))
 	a.emit()
 
 	for ctx.Err() == nil {
@@ -304,16 +323,44 @@ func entryBase(e *zeroconf.ServiceEntry) string {
 	return ""
 }
 
+// unescapeDNS undoes DNS-SD's escaping of instance names ("Ranger\ Radio",
+// "\032" for a space).
+func unescapeDNS(s string) string {
+	if !strings.Contains(s, `\`) {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		if i+3 < len(s) && isDigit(s[i+1]) && isDigit(s[i+2]) && isDigit(s[i+3]) {
+			if n, err := strconv.Atoi(s[i+1 : i+4]); err == nil && n < 256 {
+				b.WriteByte(byte(n))
+				i += 3
+				continue
+			}
+		}
+		b.WriteByte(s[i+1])
+		i++
+	}
+	return b.String()
+}
+
+func isDigit(c byte) bool { return c >= '0' && c <= '9' }
+
 func (a *App) found(ctx context.Context, e *zeroconf.ServiceEntry) {
 	base := entryBase(e)
 	if base == "" || e.Instance == "" {
 		return
 	}
+	instance := unescapeDNS(e.Instance)
 	if v := radio.ParseTXT(e.Text)[radio.TXTAPI]; v != "" && v != radio.APIVersion {
-		log.Printf("ignoring %s: api %s, this panel speaks %s", e.Instance, v, radio.APIVersion)
+		log.Printf("ignoring %s: api %s, this panel speaks %s", instance, v, radio.APIVersion)
 		return
 	}
-	key := "mdns:" + e.Instance
+	key := "mdns:" + instance
 	txt := radio.ParseTXT(e.Text)
 	a.mu.Lock()
 	p, ok := a.providers[key]
@@ -324,22 +371,18 @@ func (a *App) found(ctx context.Context, e *zeroconf.ServiceEntry) {
 		p.base = base
 		a.mu.Unlock()
 		if moved {
-			log.Printf("provider %s moved to %s", e.Instance, base)
+			log.Printf("provider %s moved to %s", instance, base)
 		}
 		return
 	}
 	a.mu.Unlock()
-	a.addProvider(ctx, key, "mdns", base)
-	a.mu.Lock()
-	if p := a.providers[key]; p != nil {
-		p.txt = txt
-	}
-	a.mu.Unlock()
+	log.Printf("found %s on the network at %s", instance, base)
+	a.addProvider(ctx, key, "mdns", base, txt)
 }
 
-func (a *App) addProvider(ctx context.Context, key, source, base string) {
+func (a *App) addProvider(ctx context.Context, key, source, base string, txt map[string]string) {
 	pctx, cancel := context.WithCancel(ctx)
-	p := &provider{key: key, source: source, base: base, cancel: cancel, seen: time.Now()}
+	p := &provider{key: key, source: source, base: base, txt: txt, cancel: cancel, seen: time.Now()}
 	a.mu.Lock()
 	if _, dup := a.providers[key]; dup {
 		a.mu.Unlock()
