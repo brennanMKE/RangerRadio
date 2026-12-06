@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"net/url"
 	"strings"
@@ -65,6 +67,8 @@ func (a *App) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if !hit {
 		var err error
 		if img, err = fetchImage(r.Context(), src); err != nil {
+			// The page falls back to the app's own copy, then a letter.
+			log.Printf("picture %s from %s: %v", path, key, err)
 			http.NotFound(w, r)
 			return
 		}
@@ -90,7 +94,7 @@ func fetchImage(ctx context.Context, src string) (cachedImage, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return cachedImage{}, io.ErrUnexpectedEOF
+		return cachedImage{}, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if err != nil {
@@ -100,7 +104,7 @@ func fetchImage(ctx context.Context, src string) (cachedImage, error) {
 	if !strings.HasPrefix(typ, "image/") {
 		typ = http.DetectContentType(body)
 		if !strings.HasPrefix(typ, "image/") {
-			return cachedImage{}, io.ErrUnexpectedEOF
+			return cachedImage{}, fmt.Errorf("not an image (%s)", typ)
 		}
 	}
 	return cachedImage{body: body, typ: typ}, nil
