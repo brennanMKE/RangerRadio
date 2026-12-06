@@ -14,6 +14,7 @@ Open '''Ranger Radio''' from the menu or the desktop.
 * '''Pause''', '''Play''' and '''Stop''' are at the top, beside what's playing now.
 * '''Volume''': drag the slider or use '''−''' and '''+'''. It stops at '''80''' on purpose, so the shop doesn't get blasted.
 * The top of the window always shows what the Front Speakers are '''really''' doing, whoever started it. If someone is playing music from a phone with AirPlay, Ranger Radio says so. Picking a station takes over from them, so check the room first.
+* '''Several sets of speakers''': if the station Pis can play to more than one set, a row of buttons above the player lets you pick which one. Each shows what's playing there. The controls and tiles then act on the speakers you picked, and a Pi that can't reach them shows its stations dimmed. Your computer remembers the pick.
 
 The dot at the top right shows the connection:
 
@@ -153,6 +154,16 @@ avahi-browse -rt _rangerradio._tcp         # Linux: the same
 # Check that the stream plays. Some stations, like SomaFM, refuse curl's default user agent but work fine in Volumio.
 # Re-run pi-fleet for the station Pi that should offer it. The app picks up the change within seconds, with no new app release.
 # For a picture on its tile, put <code>station-''id''.jpg</code> (300×300) in that Pi's <code>/etc/ranger-radio/images/</code>, through pi-fleet. The app shows it the next time it connects, with no new release. Without one, the app uses its own copy if it has one, else the station's first letter.
+
+=== More than one set of speakers ===
+A station Pi can reach several sets of speakers. List them in <code>/etc/ranger-radio/speakers.json</code> (through pi-fleet); the first one is the default:
+<pre>
+[
+  {"name": "Front Speakers", "mode": "volumio", "url": "http://192.168.88.32"},
+  {"name": "Back Room", "mode": "mpd", "addr": "backroom.local:6600", "maxVolume": 70}
+]
+</pre>
+<code>mode</code> is <code>volumio</code> or <code>mpd</code> (a plain Pi running MPD). <code>maxVolume</code> defaults to <code>MAX_VOLUME</code>. Without this file, a station Pi uses the one set of speakers in <code>provider.env</code>, as before.
 
 === Changing the volume limit ===
 Set <code>MAX_VOLUME</code> in each Pi's <code>provider.env</code> (through pi-fleet) and restart the service. All three Pis should use the same value.

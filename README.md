@@ -101,6 +101,28 @@ Environment (on a Pi: `/etc/ranger-radio/provider.env`):
 | `STATIONS_FILE` | `/etc/ranger-radio/stations.json`    |
 | `IMAGES_DIR`    | `/etc/ranger-radio/images`: `station-<id>.jpg` (300×300) and `banner.jpg` (1200×400) |
 | `MAX_VOLUME`    | `80`                                 |
+| `SPEAKERS_FILE` | `/etc/ranger-radio/speakers.json`, if it exists: several sets of speakers (below) |
+
+### Several sets of speakers
+
+A provider can reach more than one set of speakers. List them in
+`speakers.json`; the first is the default, and the output settings above
+are then ignored:
+
+```json
+[
+  {"name": "Front Speakers", "mode": "volumio", "url": "http://192.168.1.20"},
+  {"name": "Back Room", "mode": "mpd", "addr": "backroom.local:6600", "maxVolume": 70}
+]
+```
+
+`maxVolume` defaults to `MAX_VOLUME`, and an MPD entry may have a
+`password`. When the providers on the network reach more than one set between
+them, the app shows a speaker picker above the player. The controls act on the
+picked set, and a provider that can't reach it shows its stations dimmed. Each
+computer remembers its pick. Several providers can list the same speakers,
+matched by host. Without a speakers file, a provider has the one set its
+environment describes, as before.
 
 Either way the player fetches the stream itself, and the provider reports the
 player's host as `output.id`, so providers sharing one Volumio box or one MPD

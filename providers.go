@@ -11,6 +11,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -42,7 +43,7 @@ type provider struct {
 	base     string // http://host:port
 	info     radio.Info
 	stations []radio.Station
-	state    *radio.State
+	states   map[string]*radio.State // by Output.ID
 	up       bool
 	err      string
 	seen     time.Time // last mDNS sighting
@@ -193,11 +194,20 @@ func (a *App) follow(ctx context.Context, p *provider, base string) error {
 		}
 		// The stream dropped. If the provider still answers, poll until the
 		// stream can be reopened; if it does not, let watch back off.
-		var st radio.State
-		if perr := a.getJSON(ctx, base, radio.PathState, &st); perr != nil {
-			return fmt.Errorf("event stream: %v; state: %v", err, perr)
+		a.mu.Lock()
+		outs := p.info.AllOutputs()
+		a.mu.Unlock()
+		for i, o := range outs {
+			path := radio.PathState
+			if i > 0 { // the first is the default; older providers know no other
+				path += "?" + radio.QueryOutput + "=" + url.QueryEscape(o.ID)
+			}
+			var st radio.State
+			if perr := a.getJSON(ctx, base, path, &st); perr != nil {
+				return fmt.Errorf("event stream: %v; state: %v", err, perr)
+			}
+			a.setState(p, &st)
 		}
-		a.setState(p, &st)
 		select {
 		case <-ctx.Done():
 		case <-time.After(pollFallback):
@@ -207,7 +217,9 @@ func (a *App) follow(ctx context.Context, p *provider, base string) error {
 }
 
 func (a *App) stream(ctx context.Context, p *provider, base string) error {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+radio.PathEvents, nil)
+	// Every speaker's state. A provider from before 0.5.0 ignores the query
+	// and sends its only one.
+	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, base+radio.PathEvents+"?"+radio.QueryOutputs+"=all", nil)
 	req.Header.Set("Accept", "text/event-stream")
 	a.panelHeader(req)
 	resp, err := streamClient.Do(req)
@@ -246,7 +258,14 @@ func (a *App) stream(ctx context.Context, p *provider, base string) error {
 
 func (a *App) setState(p *provider, st *radio.State) {
 	a.mu.Lock()
-	p.state, p.up, p.err = st, true, ""
+	if st.Output == "" { // an older provider: its only speakers
+		st.Output = p.info.Output.ID
+	}
+	if p.states == nil {
+		p.states = map[string]*radio.State{}
+	}
+	p.states[st.Output] = st
+	p.up, p.err = true, ""
 	a.mu.Unlock()
 	a.emit()
 }

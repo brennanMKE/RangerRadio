@@ -71,6 +71,7 @@ type config struct {
 	StationsFile string
 	ImagesDir    string
 	MaxVolume    int
+	Speakers     []speakerConfig // from loadSpeakers; empty means the one above
 }
 
 func envConfig() (config, error) {
@@ -109,6 +110,11 @@ func envConfig() (config, error) {
 	default:
 		return c, fmt.Errorf("OUTPUT_MODE must be volumio or mpd, got %q", c.OutputMode)
 	}
+	sp, err := loadSpeakers(c)
+	if err != nil {
+		return c, err
+	}
+	c.Speakers = sp
 	return c, nil
 }
 
@@ -164,14 +170,6 @@ type output interface {
 	ID() string
 	// Where says where it is, for the startup log.
 	Where() string
-}
-
-func newOutput(cfg config) output {
-	if cfg.OutputMode == "mpd" {
-		return &mpd{addr: cfg.MPDAddr, password: cfg.MPDPassword, timeout: 5 * time.Second}
-	}
-	return &volumio{base: cfg.VolumioURL, http: &http.Client{Timeout: 8 * time.Second,
-		Transport: &http.Transport{DialContext: dialContext}}}
 }
 
 // --- Volumio ----------------------------------------------------------------
@@ -253,29 +251,62 @@ func (v *volumio) do(req *http.Request) error {
 
 // --- provider ---------------------------------------------------------------
 
-type provider struct {
-	cfg      config
-	out      output
-	stations []radio.Station
+// speaker is one set of speakers this provider can play to, with the state
+// last read from its player.
+type speaker struct {
+	name      string
+	id        string // radio.Output.ID: the player's host
+	maxVolume int
+	out       output
+	cmdMu     sync.Mutex // one command at a time to this player
 
-	mu      sync.Mutex
+	// guarded by provider.mu
 	last    radio.State
 	hasLast bool
-	lastErr string // the output's last poll error, for the log
-	subs    map[chan radio.State]struct{}
+	lastErr string // the last poll error, for the log
+}
 
-	cmdMu sync.Mutex    // one Volumio command at a time
-	poke  chan struct{} // poll now rather than at the next tick
+func (sp *speaker) output() radio.Output {
+	return radio.Output{Name: sp.name, ID: sp.id, MaxVolume: sp.maxVolume}
+}
+
+// subscriber is one event stream. pending holds the newest state of each
+// speaker not yet written, so a slow reader skips intermediate states but
+// never loses one speaker's latest to another's.
+type subscriber struct {
+	all     bool // every speaker, or only the default
+	pending map[string]radio.State
+	order   []string
+	notify  chan struct{}
+}
+
+type provider struct {
+	cfg      config
+	speakers []*speaker // [0] is the default
+	stations []radio.Station
+
+	mu   sync.Mutex
+	subs map[*subscriber]struct{}
+
+	poke chan struct{} // poll now rather than at the next tick
 }
 
 func newProvider(cfg config, stations []radio.Station) *provider {
-	return &provider{
+	p := &provider{
 		cfg:      cfg,
-		out:      newOutput(cfg),
 		stations: stations,
-		subs:     map[chan radio.State]struct{}{},
+		subs:     map[*subscriber]struct{}{},
 		poke:     make(chan struct{}, 1),
 	}
+	list := cfg.Speakers
+	if len(list) == 0 {
+		list = []speakerConfig{cfg.singleSpeaker()}
+	}
+	for _, sc := range list {
+		out := newOutput(sc)
+		p.speakers = append(p.speakers, &speaker{name: sc.Name, id: out.ID(), maxVolume: sc.MaxVolume, out: out})
+	}
+	return p
 }
 
 func (p *provider) station(id string) (radio.Station, bool) {
@@ -287,18 +318,32 @@ func (p *provider) station(id string) (radio.Station, bool) {
 	return radio.Station{}, false
 }
 
-// toState maps Volumio's view onto ours. Station is only set when the loaded
+// speaker finds a set of speakers by Output.ID; "" is the default.
+func (p *provider) speaker(id string) (*speaker, error) {
+	if id == "" {
+		return p.speakers[0], nil
+	}
+	for _, sp := range p.speakers {
+		if sp.id == id {
+			return sp, nil
+		}
+	}
+	return nil, errBadRequest{fmt.Sprintf("%s can't reach the speakers %q", p.cfg.Name, id)}
+}
+
+// toState maps a player's view onto ours. Station is only set when the loaded
 // stream is one of this provider's, matched on its URI; URI is always set so
 // a panel can match it against other providers' stations.
-func (p *provider) toState(vs playerState) radio.State {
+func (p *provider) toState(sp *speaker, vs playerState) radio.State {
 	st := radio.State{
+		Output:    sp.id,
 		Status:    vs.Status,
 		Service:   vs.Service,
 		URI:       vs.URI,
 		Title:     html.UnescapeString(vs.Title),
 		Artist:    html.UnescapeString(vs.Artist),
 		Volume:    vs.Volume,
-		MaxVolume: p.cfg.MaxVolume,
+		MaxVolume: sp.maxVolume,
 		Reachable: true,
 		Updated:   time.Now().Unix(),
 	}
@@ -311,78 +356,109 @@ func (p *provider) toState(vs playerState) radio.State {
 	return st
 }
 
-func (p *provider) poll(ctx context.Context) radio.State {
+// pollAll reads every player at once.
+func (p *provider) pollAll(ctx context.Context) {
+	var wg sync.WaitGroup
+	for _, sp := range p.speakers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			p.poll(ctx, sp)
+		}()
+	}
+	wg.Wait()
+}
+
+func (p *provider) poll(ctx context.Context, sp *speaker) radio.State {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	vs, err := p.out.State(ctx)
+	vs, err := sp.out.State(ctx)
 	var st radio.State
 	if err != nil {
-		st = radio.State{Status: "stop", MaxVolume: p.cfg.MaxVolume, Error: p.cfg.OutputName + " is not answering", Updated: time.Now().Unix()}
+		st = radio.State{Output: sp.id, Status: "stop", MaxVolume: sp.maxVolume, Error: sp.name + " is not answering", Updated: time.Now().Unix()}
 	} else {
-		st = p.toState(vs)
+		st = p.toState(sp, vs)
 	}
-	// Log when the output stops or starts answering, with the reason, once.
+	// Log when a player stops or starts answering, with the reason, once.
 	msg := ""
 	if err != nil {
 		msg = err.Error()
 	}
 	p.mu.Lock()
-	logIt := msg != p.lastErr
-	p.lastErr = msg
+	logIt := msg != sp.lastErr
+	sp.lastErr = msg
 	p.mu.Unlock()
 	if logIt && msg != "" {
-		log.Printf("%s is not answering (%s): %s", p.cfg.OutputName, p.out.Where(), msg)
+		log.Printf("%s is not answering (%s): %s", sp.name, sp.out.Where(), msg)
 	} else if logIt {
-		log.Printf("%s is answering again (%s)", p.cfg.OutputName, p.out.Where())
+		log.Printf("%s is answering again (%s)", sp.name, sp.out.Where())
 	}
-	p.setState(st, false)
+	p.setState(sp, st)
 	return st
 }
 
-// setState records st and pushes it to every event stream if it changed (or
-// if force is set, to carry an error the panels must see).
-func (p *provider) setState(st radio.State, force bool) {
+// setState records st and queues it for every event stream that wants this
+// speaker, if it changed.
+func (p *provider) setState(sp *speaker, st radio.State) {
 	p.mu.Lock()
-	changed := !p.hasLast || !st.Same(p.last)
-	if changed || force {
-		p.last, p.hasLast = st, true
-		for ch := range p.subs {
-			select {
-			case ch <- st:
-			default: // a slow reader misses an intermediate state, not the last one
-				select {
-				case <-ch:
-				default:
-				}
-				ch <- st
-			}
+	defer p.mu.Unlock()
+	if sp.hasLast && st.Same(sp.last) {
+		return
+	}
+	sp.last, sp.hasLast = st, true
+	def := sp == p.speakers[0]
+	for s := range p.subs {
+		if s.all || def {
+			s.queue(st)
 		}
 	}
-	p.mu.Unlock()
 }
 
-func (p *provider) current(ctx context.Context) radio.State {
+func (s *subscriber) queue(st radio.State) { // caller holds provider.mu
+	if _, ok := s.pending[st.Output]; !ok {
+		s.order = append(s.order, st.Output)
+	}
+	s.pending[st.Output] = st
+	select {
+	case s.notify <- struct{}{}:
+	default:
+	}
+}
+
+func (p *provider) current(ctx context.Context, sp *speaker) radio.State {
 	p.mu.Lock()
-	st, ok := p.last, p.hasLast
+	st, ok := sp.last, sp.hasLast
 	p.mu.Unlock()
 	if !ok {
-		return p.poll(ctx)
+		return p.poll(ctx, sp)
 	}
 	return st
 }
 
-func (p *provider) subscribe() chan radio.State {
-	ch := make(chan radio.State, 1)
+func (p *provider) subscribe(all bool) *subscriber {
+	s := &subscriber{all: all, pending: map[string]radio.State{}, notify: make(chan struct{}, 1)}
 	p.mu.Lock()
-	p.subs[ch] = struct{}{}
+	p.subs[s] = struct{}{}
 	p.mu.Unlock()
-	return ch
+	return s
 }
 
-func (p *provider) unsubscribe(ch chan radio.State) {
+func (p *provider) unsubscribe(s *subscriber) {
 	p.mu.Lock()
-	delete(p.subs, ch)
+	delete(p.subs, s)
 	p.mu.Unlock()
+}
+
+// take returns the states waiting for s, oldest speaker first.
+func (p *provider) take(s *subscriber) []radio.State {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := make([]radio.State, 0, len(s.order))
+	for _, id := range s.order {
+		out = append(out, s.pending[id])
+	}
+	s.order, s.pending = s.order[:0], map[string]radio.State{}
+	return out
 }
 
 func (p *provider) pokeSoon() {
@@ -394,31 +470,31 @@ func (p *provider) pokeSoon() {
 	})
 }
 
-// errBadRequest marks a request error (4xx) as opposed to a Volumio failure.
+// errBadRequest marks a request error (4xx) as opposed to a player failure.
 type errBadRequest struct{ msg string }
 
 func (e errBadRequest) Error() string { return e.msg }
 
-func (p *provider) play(ctx context.Context, id string) error {
+func (p *provider) play(ctx context.Context, sp *speaker, id string) error {
 	s, ok := p.station(id)
 	if !ok {
 		return errBadRequest{fmt.Sprintf("%s has no station %q", p.cfg.Name, id)}
 	}
 	// Whoever used the speakers last may have left them loud (AirPlay sets
 	// the volume from the sender). Never start a station above the ceiling.
-	if vs, err := p.out.State(ctx); err == nil && vs.Volume > p.cfg.MaxVolume {
-		if err := p.setVolume(ctx, p.cfg.MaxVolume); err != nil {
+	if vs, err := sp.out.State(ctx); err == nil && vs.Volume > sp.maxVolume {
+		if err := p.setVolume(ctx, sp, sp.maxVolume); err != nil {
 			return err
 		}
 	}
-	return p.out.Play(ctx, s)
+	return sp.out.Play(ctx, s)
 }
 
-func (p *provider) setVolume(ctx context.Context, v int) error {
-	if v > p.cfg.MaxVolume {
-		v = p.cfg.MaxVolume
+func (p *provider) setVolume(ctx context.Context, sp *speaker, v int) error {
+	if v > sp.maxVolume {
+		v = sp.maxVolume
 	}
-	return p.out.SetVolume(ctx, v)
+	return sp.out.SetVolume(ctx, v)
 }
 
 // --- HTTP -------------------------------------------------------------------
@@ -427,11 +503,15 @@ func (p *provider) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET "+radio.PathHealth, func(w http.ResponseWriter, _ *http.Request) { io.WriteString(w, "ok\n") })
 	mux.HandleFunc("GET "+radio.PathInfo, func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, radio.Info{
+		info := radio.Info{
 			Name: p.cfg.Name, Tagline: p.cfg.Tagline, Version: version, Repo: repoURL,
 			Banner: p.imageURL("banner"),
-			Output: radio.Output{Name: p.cfg.OutputName, ID: p.out.ID()},
-		})
+			Output: p.speakers[0].output(),
+		}
+		for _, sp := range p.speakers {
+			info.Outputs = append(info.Outputs, sp.output())
+		}
+		writeJSON(w, http.StatusOK, info)
 	})
 	mux.HandleFunc("GET "+radio.PathStations, func(w http.ResponseWriter, _ *http.Request) {
 		list := make([]radio.Station, len(p.stations))
@@ -443,51 +523,77 @@ func (p *provider) routes() http.Handler {
 	})
 	mux.HandleFunc("GET "+radio.PathImages+"{name}", p.image)
 	mux.HandleFunc("GET "+radio.PathState, func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, p.current(r.Context()))
+		sp, err := p.speaker(r.URL.Query().Get(radio.QueryOutput))
+		if err != nil {
+			writeJSON(w, http.StatusNotFound, radio.ErrorBody{Error: err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, p.current(r.Context(), sp))
 	})
 	mux.HandleFunc("GET "+radio.PathEvents, p.events)
 
-	mux.HandleFunc("POST "+radio.PathPlay, p.command("play", func(ctx context.Context, body []byte) error {
+	mux.HandleFunc("POST "+radio.PathPlay, p.command("play", func(ctx context.Context, body []byte) (*speaker, error) {
 		var req radio.PlayRequest
 		if err := json.Unmarshal(body, &req); err != nil || strings.TrimSpace(req.Station) == "" {
-			return errBadRequest{`play needs {"station":"<id>"}`}
+			return nil, errBadRequest{`play needs {"station":"<id>"}`}
 		}
-		return p.play(ctx, req.Station)
+		sp, err := p.speaker(req.Output)
+		if err != nil {
+			return nil, err
+		}
+		return sp, p.locked(sp, func() error { return p.play(ctx, sp, req.Station) })
 	}))
-	mux.HandleFunc("POST "+radio.PathPause, p.command("pause", func(ctx context.Context, _ []byte) error {
-		return p.out.Pause(ctx)
-	}))
-	mux.HandleFunc("POST "+radio.PathResume, p.command("resume", func(ctx context.Context, _ []byte) error {
-		return p.out.Resume(ctx)
-	}))
-	mux.HandleFunc("POST "+radio.PathStop, p.command("stop", func(ctx context.Context, _ []byte) error {
-		return p.out.Stop(ctx)
-	}))
-	mux.HandleFunc("POST "+radio.PathVolume, p.command("volume", func(ctx context.Context, body []byte) error {
+	simple := func(name string, run func(output, context.Context) error) {
+		mux.HandleFunc("POST /api/"+name, p.command(name, func(ctx context.Context, body []byte) (*speaker, error) {
+			var req radio.OutputRequest
+			if len(strings.TrimSpace(string(body))) > 0 {
+				if err := json.Unmarshal(body, &req); err != nil {
+					return nil, errBadRequest{name + ` takes an optional {"output":"<id>"}`}
+				}
+			}
+			sp, err := p.speaker(req.Output)
+			if err != nil {
+				return nil, err
+			}
+			return sp, p.locked(sp, func() error { return run(sp.out, ctx) })
+		}))
+	}
+	simple("pause", output.Pause)
+	simple("resume", output.Resume)
+	simple("stop", output.Stop)
+	mux.HandleFunc("POST "+radio.PathVolume, p.command("volume", func(ctx context.Context, body []byte) (*speaker, error) {
 		var req radio.VolumeRequest
 		if err := json.Unmarshal(body, &req); err != nil {
-			return errBadRequest{`volume needs {"volume":<0-100>}`}
+			return nil, errBadRequest{`volume needs {"volume":<0-100>}`}
 		}
 		if err := req.Validate(); err != nil {
-			return errBadRequest{err.Error()}
+			return nil, errBadRequest{err.Error()}
 		}
-		return p.setVolume(ctx, req.Volume)
+		sp, err := p.speaker(req.Output)
+		if err != nil {
+			return nil, err
+		}
+		return sp, p.locked(sp, func() error { return p.setVolume(ctx, sp, req.Volume) })
 	}))
 	return mux
 }
 
-// command wraps one action: run it against Volumio, then answer with the
+func (p *provider) locked(sp *speaker, run func() error) error {
+	sp.cmdMu.Lock()
+	defer sp.cmdMu.Unlock()
+	return run()
+}
+
+// command wraps one action: run it against a player, then answer with the
 // state that follows it, and poll again shortly so the event streams catch
-// what Volumio settles on.
-func (p *provider) command(name string, run func(context.Context, []byte) error) http.HandlerFunc {
+// what the player settles on.
+func (p *provider) command(name string, run func(context.Context, []byte) (*speaker, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		p.cmdMu.Lock()
-		err := run(ctx, body)
-		p.cmdMu.Unlock()
+		sp, err := run(ctx, body)
 
 		log.Printf("%s from %s: %s%s", name, clientName(r), strings.TrimSpace(string(body)), errSuffix(err))
 		var bad errBadRequest
@@ -500,7 +606,7 @@ func (p *provider) command(name string, run func(context.Context, []byte) error)
 			p.pokeSoon()
 			return
 		}
-		st := p.poll(ctx)
+		st := p.poll(ctx, sp)
 		p.pokeSoon()
 		writeJSON(w, http.StatusOK, st)
 	}
@@ -522,7 +628,8 @@ func errSuffix(err error) string {
 }
 
 // events is a Server-Sent Events stream: the current state at once, then each
-// change, with a comment line as a keepalive.
+// change, with a comment line as a keepalive. It carries the default
+// speakers only, unless ?outputs=all asks for every set.
 func (p *provider) events(w http.ResponseWriter, r *http.Request) {
 	fl, ok := w.(http.Flusher)
 	if !ok {
@@ -534,8 +641,9 @@ func (p *provider) events(w http.ResponseWriter, r *http.Request) {
 	h.Set("Cache-Control", "no-cache")
 	h.Set("Connection", "keep-alive")
 
-	ch := p.subscribe()
-	defer p.unsubscribe(ch)
+	all := r.URL.Query().Get(radio.QueryOutputs) == "all"
+	s := p.subscribe(all)
+	defer p.unsubscribe(s)
 
 	send := func(st radio.State) error {
 		raw, _ := json.Marshal(st)
@@ -545,8 +653,14 @@ func (p *provider) events(w http.ResponseWriter, r *http.Request) {
 		fl.Flush()
 		return nil
 	}
-	if send(p.current(r.Context())) != nil {
-		return
+	first := p.speakers[:1]
+	if all {
+		first = p.speakers
+	}
+	for _, sp := range first {
+		if send(p.current(r.Context(), sp)) != nil {
+			return
+		}
 	}
 	tick := time.NewTicker(keepalive)
 	defer tick.Stop()
@@ -554,9 +668,11 @@ func (p *provider) events(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 			return
-		case st := <-ch:
-			if send(st) != nil {
-				return
+		case <-s.notify:
+			for _, st := range p.take(s) {
+				if send(st) != nil {
+					return
+				}
 			}
 		case <-tick.C:
 			if _, err := io.WriteString(w, ": keepalive\n\n"); err != nil {
@@ -627,7 +743,7 @@ func (p *provider) image(w http.ResponseWriter, r *http.Request) {
 func (p *provider) run(ctx context.Context) {
 	tick := time.NewTicker(pollInterval)
 	defer tick.Stop()
-	p.poll(ctx)
+	p.pollAll(ctx)
 	for {
 		select {
 		case <-ctx.Done():
@@ -635,7 +751,7 @@ func (p *provider) run(ctx context.Context) {
 		case <-tick.C:
 		case <-p.poke:
 		}
-		p.poll(ctx)
+		p.pollAll(ctx)
 	}
 }
 
@@ -675,8 +791,12 @@ func main() {
 		defer cancel()
 		srv.Shutdown(shut)
 	}()
-	log.Printf("%s %s: %d stations on %s; %s through %s; max volume %d; images from %s",
-		cfg.Name, version, len(stations), cfg.Listen, cfg.OutputName, p.out.Where(), cfg.MaxVolume, cfg.ImagesDir)
+	var where []string
+	for _, sp := range p.speakers {
+		where = append(where, fmt.Sprintf("%s through %s (max %d)", sp.name, sp.out.Where(), sp.maxVolume))
+	}
+	log.Printf("%s %s: %d stations on %s; %s; images from %s",
+		cfg.Name, version, len(stations), cfg.Listen, strings.Join(where, "; "), cfg.ImagesDir)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

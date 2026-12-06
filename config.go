@@ -22,6 +22,10 @@ import (
 // adds to it, and RANGER_RADIO_MDNS=off turns discovery off, for testing.
 type Config struct {
 	Providers []string `json:"providers"`
+
+	// Speaker is the Output.ID last picked in the speaker picker, so a Pi in
+	// the back room keeps playing to the back room.
+	Speaker string `json:"speaker,omitempty"`
 }
 
 func settingsPath() string {

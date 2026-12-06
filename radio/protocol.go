@@ -21,6 +21,14 @@
 // Several providers may drive the same speakers, each offering different
 // stations. They all report the same Volumio state; State.URI lets a panel
 // tell which station is playing even when it belongs to another provider.
+//
+// Speakers. A provider can reach one or more sets of speakers (Info.Outputs;
+// Info.Output is the first, its default). Every State says which one it is
+// about (State.Output, an Output.ID), and requests may name one (Output in
+// PlayRequest, OutputRequest, VolumeRequest); a request that names none acts
+// on the default. GET /api/state takes ?output=<id>, and GET /api/events
+// sends only the default speakers' state unless asked for ?outputs=all, so a
+// panel from before speakers sees what it always did.
 package radio
 
 import (
@@ -52,9 +60,14 @@ const (
 	TXTName     = "name"      // "Vega"
 	TXTTagline  = "tagline"   // "Fireside Jazz": the provider's taste
 	TXTOutput   = "output"    // "Front Speakers"
-	TXTOutputID = "output_id" // the Volumio box's address, groups providers by speakers
-	TXTRepo     = "repo"      // https://github.com/brennanMKE/RangerRadio
-	TXTReleases = "releases"  // .../releases
+	TXTOutputID = "output_id" // the default speakers' Output.ID, groups providers by speakers
+
+	// QueryOutput names the speakers for GET /api/state; QueryOutputs=all
+	// asks GET /api/events for every set's state.
+	QueryOutput  = "output"
+	QueryOutputs = "outputs"
+	TXTRepo      = "repo"     // https://github.com/brennanMKE/RangerRadio
+	TXTReleases  = "releases" // .../releases
 )
 
 // Info describes a provider.
@@ -63,14 +76,30 @@ type Info struct {
 	Tagline string `json:"tagline"` // "Fireside Jazz"
 	Version string `json:"version"` // the provider's build
 	Repo    string `json:"repo"`
-	Output  Output `json:"output"`
+	Output  Output `json:"output"`           // the default speakers, Outputs[0]
 	Banner  string `json:"banner,omitempty"` // like Station.Image, for the provider's group heading
+
+	// Outputs is every set of speakers this provider can play to. Empty from
+	// providers before 0.5.0: then Output is the only one.
+	Outputs []Output `json:"outputs,omitempty"`
 }
 
-// Output is the speakers a provider plays to.
+// AllOutputs is Outputs, or just Output from an older provider.
+func (i Info) AllOutputs() []Output {
+	if len(i.Outputs) > 0 {
+		return i.Outputs
+	}
+	if i.Output.ID == "" && i.Output.Name == "" {
+		return nil
+	}
+	return []Output{i.Output}
+}
+
+// Output is a set of speakers a provider plays to.
 type Output struct {
-	Name string `json:"name"` // "Front Speakers"
-	ID   string `json:"id"`   // stable across providers: the Volumio address
+	Name      string `json:"name"`                // "Front Speakers"
+	ID        string `json:"id"`                  // stable across providers: the player's host
+	MaxVolume int    `json:"maxVolume,omitempty"` // this provider's ceiling for it
 }
 
 // Station is one entry in a provider's stations.json.
@@ -90,6 +119,8 @@ type Station struct {
 // State is the speakers as a whole, not only the radio: if someone is
 // AirPlaying, Service says so and Station is empty.
 type State struct {
+	Output string `json:"output,omitempty"` // which speakers (Output.ID); empty from older providers
+
 	Status    string `json:"status"`  // "play", "pause" or "stop"
 	Service   string `json:"service"` // Volumio's: "webradio", "airplay_emulation", "mpd"...
 	Station   string `json:"station"` // Station.ID when one of this provider's is loaded, else ""
@@ -112,10 +143,17 @@ func (s State) Same(o State) bool {
 
 type PlayRequest struct {
 	Station string `json:"station"`
+	Output  string `json:"output,omitempty"` // Output.ID; empty means the default
+}
+
+// OutputRequest is the optional body of pause, resume and stop.
+type OutputRequest struct {
+	Output string `json:"output,omitempty"`
 }
 
 type VolumeRequest struct {
-	Volume int `json:"volume"`
+	Volume int    `json:"volume"`
+	Output string `json:"output,omitempty"`
 }
 
 func (v VolumeRequest) Validate() error {

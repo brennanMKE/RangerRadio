@@ -2,6 +2,7 @@ package main
 
 import (
 	"net"
+	"strings"
 	"testing"
 
 	"github.com/libp2p/zeroconf/v2"
@@ -57,13 +58,16 @@ func TestRouting(t *testing.T) {
 	a.providers = map[string]*provider{
 		"mdns:Vega": {key: "mdns:Vega", up: true,
 			stations: []radio.Station{{ID: "bff", URI: "https://bff"}},
-			state:    &radio.State{Status: "play", URI: kcsm, Reachable: true, Updated: 20}},
+			info:     radio.Info{Output: radio.Output{Name: "Front Speakers", ID: "front"}},
+			states:   map[string]*radio.State{"front": &radio.State{Status: "play", URI: kcsm, Reachable: true, Updated: 20}}},
 		"mdns:Rigel": {key: "mdns:Rigel", up: true,
 			stations: []radio.Station{{ID: "kcsm", URI: kcsm}},
-			state:    &radio.State{Status: "play", URI: kcsm, Reachable: true, Updated: 10}},
+			info:     radio.Info{Output: radio.Output{Name: "Front Speakers", ID: "front"}},
+			states:   map[string]*radio.State{"front": &radio.State{Status: "play", URI: kcsm, Reachable: true, Updated: 10}}},
 		"mdns:Bellatrix": {key: "mdns:Bellatrix", up: false,
 			stations: []radio.Station{{ID: "fluid", URI: "https://fluid"}},
-			state:    &radio.State{Status: "stop", Reachable: true, Updated: 99}},
+			info:     radio.Info{Output: radio.Output{Name: "Front Speakers", ID: "front"}},
+			states:   map[string]*radio.State{"front": &radio.State{Status: "stop", Reachable: true, Updated: 99}}},
 	}
 	s := a.GetStatus()
 	if s.State == nil || s.State.Updated != 20 {
@@ -72,19 +76,72 @@ func TestRouting(t *testing.T) {
 	if s.Playing != "mdns:Rigel/kcsm" {
 		t.Errorf("playing: %q", s.Playing)
 	}
-	if p, err := a.target(); err != nil || p.key != "mdns:Rigel" {
+	if p, _, err := a.target(); err != nil || p.key != "mdns:Rigel" {
 		t.Errorf("target: %v %v", p, err)
 	}
 
 	// With the owner down, any up provider will do.
 	a.providers["mdns:Rigel"].up = false
-	if p, err := a.target(); err != nil || p.key != "mdns:Vega" {
+	if p, _, err := a.target(); err != nil || p.key != "mdns:Vega" {
 		t.Errorf("fallback target: %v %v", p, err)
 	}
 
 	a.providers["mdns:Vega"].up = false
-	if _, err := a.target(); err == nil {
+	if _, _, err := a.target(); err == nil {
 		t.Error("no provider up should be an error")
+	}
+}
+
+// Two providers, two sets of speakers: Vega reaches both, Rigel only the
+// front. The picker lists both; with the back room picked, Rigel's stations
+// can't play there, and the controls go to Vega with the back room named.
+func TestSpeakers(t *testing.T) {
+	front := radio.Output{Name: "Front Speakers", ID: "front"}
+	back := radio.Output{Name: "Back Room", ID: "back"}
+	a := NewApp()
+	a.cfg = &Config{}
+	a.providers = map[string]*provider{
+		"mdns:Vega": {key: "mdns:Vega", up: true,
+			info:     radio.Info{Output: front, Outputs: []radio.Output{front, back}},
+			stations: []radio.Station{{ID: "defcon", Name: "DEF CON Radio", URI: "https://defcon"}},
+			states: map[string]*radio.State{
+				"front": {Output: "front", Status: "stop", Reachable: true, Updated: 5},
+				"back":  {Output: "back", Status: "play", URI: "https://defcon", Reachable: true, Updated: 5},
+			}},
+		"mdns:Rigel": {key: "mdns:Rigel", up: true,
+			info:     radio.Info{Output: front}, // an older provider: no Outputs
+			stations: []radio.Station{{ID: "kalx", URI: "https://kalx"}},
+			states:   map[string]*radio.State{"front": {Output: "front", Status: "stop", Reachable: true, Updated: 6}}},
+	}
+	s := a.GetStatus()
+	if len(s.Speakers) != 2 || s.Speakers[0].Name != "Back Room" || s.Speakers[0].Station != "DEF CON Radio" {
+		t.Fatalf("speakers: %+v", s.Speakers)
+	}
+	if s.Speaker != "front" {
+		t.Errorf("default selection: %q", s.Speaker)
+	}
+
+	a.speaker = "back"
+	s = a.GetStatus()
+	if s.Output != "Back Room" || s.State == nil || s.State.Status != "play" || s.Playing != "mdns:Vega/defcon" {
+		t.Errorf("back room status: %+v", s)
+	}
+	for _, p := range s.Providers {
+		if want := p.Key == "mdns:Vega"; p.Reaches != want {
+			t.Errorf("%s reaches the back room: %v", p.Key, p.Reaches)
+		}
+	}
+	if err := a.Play("mdns:Rigel", "kalx"); err == nil || !strings.Contains(err.Error(), "can't play to Back Room") {
+		t.Errorf("Rigel to the back room: %v", err)
+	}
+	if p, id, err := a.target(); err != nil || p.key != "mdns:Vega" || id != "back" {
+		t.Errorf("target: %v %q %v", p, id, err)
+	}
+
+	// A pick no provider reaches any more falls back to a default.
+	a.speaker = "gone"
+	if s := a.GetStatus(); s.Speaker != "front" {
+		t.Errorf("stale pick: %q", s.Speaker)
 	}
 }
 

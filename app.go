@@ -31,6 +31,7 @@ type App struct {
 	cfg       *Config
 	cfgErr    string
 	providers map[string]*provider
+	speaker   string // the speakers picked this session (Output.ID)
 	browsed   bool   // one mDNS browse has finished
 	mdnsErr   string // the last browse failure, if any
 
@@ -109,14 +110,25 @@ type ProviderView struct {
 	Up       bool            `json:"up"`
 	Error    string          `json:"error"`
 	Stations []radio.Station `json:"stations"`
+	Reaches  bool            `json:"reaches"` // it can play to the selected speakers
+}
+
+// SpeakerView is one set of speakers in the picker.
+type SpeakerView struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Status  string `json:"status"`  // "play", "pause", "stop", or "" when unknown
+	Station string `json:"station"` // the station playing there, by name, when one is
 }
 
 type Status struct {
 	Searching bool           `json:"searching"` // no providers yet and the first browse is still running
 	Providers []ProviderView `json:"providers"`
-	State     *radio.State   `json:"state"`   // the speakers, from the freshest provider
-	Playing   string         `json:"playing"` // provider key + "/" + station id, when one of ours is loaded
-	Output    string         `json:"output"`  // "Front Speakers"
+	Speakers  []SpeakerView  `json:"speakers"` // every set any provider reaches; a picker when more than one
+	Speaker   string         `json:"speaker"`  // the selected one's ID
+	State     *radio.State   `json:"state"`    // the selected speakers, from the freshest provider
+	Playing   string         `json:"playing"`  // provider key + "/" + station id, when one of ours is loaded
+	Output    string         `json:"output"`   // the selected speakers' name: "Front Speakers"
 	Error     string         `json:"error"`
 	MDNSError string         `json:"mdnsError"`
 	Update    UpdateStatus   `json:"update"`
@@ -128,19 +140,37 @@ func (a *App) GetStatus() Status {
 	s := Status{Error: a.cfgErr, MDNSError: a.mdnsErr, Update: a.update}
 	s.Searching = !a.browsed && len(a.providers) == 0
 
+	speakers := a.speakers()
+	sel := a.selected(speakers)
+	s.Speaker = sel.ID
+	s.Output = sel.Name
+	for _, sp := range speakers {
+		v := SpeakerView{ID: sp.ID, Name: sp.Name}
+		if p := a.freshest(sp.ID); p != nil {
+			st := p.states[sp.ID]
+			v.Status = st.Status
+			if o, id := a.owner(st.URI); o != nil && st.Status != "stop" {
+				for _, x := range o.stations {
+					if x.ID == id {
+						v.Station = x.Name
+					}
+				}
+			}
+		}
+		s.Speakers = append(s.Speakers, v)
+	}
+
 	for _, p := range a.providers {
-		name := p.label()
 		s.Providers = append(s.Providers, ProviderView{
-			Key: p.key, Name: name, Tagline: p.tagline(), Banner: p.info.Banner, Output: p.info.Output.Name, Address: p.base, Source: p.source,
-			Version: p.info.Version, Up: p.up, Error: p.err, Stations: p.stations,
+			Key: p.key, Name: p.label(), Tagline: p.tagline(), Banner: p.info.Banner, Output: p.info.Output.Name, Address: p.base, Source: p.source,
+			Version: p.info.Version, Up: p.up, Error: p.err, Stations: p.stations, Reaches: p.reaches(sel.ID),
 		})
 	}
 	sort.Slice(s.Providers, func(i, j int) bool { return s.Providers[i].Name < s.Providers[j].Name })
 
-	if p := a.freshest(); p != nil {
-		st := *p.state
+	if p := a.freshest(sel.ID); p != nil {
+		st := *p.states[sel.ID]
 		s.State = &st
-		s.Output = p.info.Output.Name
 		if owner, id := a.owner(st.URI); owner != nil {
 			s.Playing = owner.key + "/" + id
 		}
@@ -148,17 +178,89 @@ func (a *App) GetStatus() Status {
 	return s
 }
 
-// freshest is the up provider with the newest state; a provider that can
-// reach the speakers beats one that cannot. Caller holds a.mu.
-func (a *App) freshest() *provider {
+// reaches reports whether p lists the speakers id. A provider not yet
+// connected lists none. Caller holds App.mu.
+func (p *provider) reaches(id string) bool {
+	for _, o := range p.info.AllOutputs() {
+		if o.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
+// speakers is every set of speakers the providers reach, named by the first
+// provider (alphabetically) that lists it, sorted by name. Caller holds a.mu.
+func (a *App) speakers() []radio.Output {
+	keys := make([]string, 0, len(a.providers))
+	for k := range a.providers {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	seen := map[string]bool{}
+	var out []radio.Output
+	for _, k := range keys {
+		for _, o := range a.providers[k].info.AllOutputs() {
+			if o.ID != "" && !seen[o.ID] {
+				seen[o.ID] = true
+				out = append(out, o)
+			}
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
+}
+
+// selected is the speakers the controls act on: the one picked, if a
+// provider still reaches it, else the one saved in Settings, else the
+// default of the first provider. Caller holds a.mu.
+func (a *App) selected(speakers []radio.Output) radio.Output {
+	find := func(id string) (radio.Output, bool) {
+		for _, o := range speakers {
+			if id != "" && o.ID == id {
+				return o, true
+			}
+		}
+		return radio.Output{}, false
+	}
+	if o, ok := find(a.speaker); ok {
+		return o
+	}
+	if a.cfg != nil {
+		if o, ok := find(a.cfg.Speaker); ok {
+			return o
+		}
+	}
+	keys := make([]string, 0, len(a.providers))
+	for k := range a.providers {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		if o, ok := find(a.providers[k].info.Output.ID); ok {
+			return o
+		}
+	}
+	if len(speakers) > 0 {
+		return speakers[0]
+	}
+	return radio.Output{}
+}
+
+// freshest is the up provider with the newest state for the speakers id; one
+// that can reach them beats one that cannot. Caller holds a.mu.
+func (a *App) freshest(id string) *provider {
 	var best *provider
 	for _, p := range a.providers {
-		if !p.up || p.state == nil {
+		st := p.states[id]
+		if !p.up || st == nil {
 			continue
 		}
-		if best == nil ||
-			(p.state.Reachable && !best.state.Reachable) ||
-			(p.state.Reachable == best.state.Reachable && p.state.Updated > best.state.Updated) {
+		b := (*radio.State)(nil)
+		if best != nil {
+			b = best.states[id]
+		}
+		if b == nil || (st.Reachable && !b.Reachable) || (st.Reachable == b.Reachable && st.Updated > b.Updated) {
 			best = p
 		}
 	}
@@ -198,42 +300,78 @@ func (a *App) command(p *provider, path string, body any) error {
 	return nil
 }
 
-// Play starts a station on the provider that offers it.
+// SelectSpeaker picks the speakers the controls and tiles act on, and
+// remembers the choice.
+func (a *App) SelectSpeaker(id string) error {
+	a.mu.Lock()
+	if _, ok := func() (radio.Output, bool) {
+		for _, o := range a.speakers() {
+			if o.ID == id {
+				return o, true
+			}
+		}
+		return radio.Output{}, false
+	}(); !ok {
+		a.mu.Unlock()
+		return errors.New("those speakers aren't available")
+	}
+	a.speaker = id
+	next := *a.cfg
+	next.Speaker = id
+	a.cfg = &next
+	a.mu.Unlock()
+	if err := next.Save(); err != nil {
+		log.Printf("could not save the speaker choice: %v", err)
+	}
+	a.emit()
+	return nil
+}
+
+// Play starts a station on the selected speakers, through the provider that
+// offers it.
 func (a *App) Play(providerKey, station string) error {
 	a.mu.Lock()
 	p := a.providers[providerKey]
+	sel := a.selected(a.speakers())
+	ok := p != nil && p.reaches(sel.ID)
 	a.mu.Unlock()
 	if p == nil {
 		return errors.New("that provider has gone away")
 	}
-	return a.command(p, radio.PathPlay, radio.PlayRequest{Station: station})
+	if !ok {
+		return fmt.Errorf("%s can't play to %s", p.label(), sel.Name)
+	}
+	return a.command(p, radio.PathPlay, radio.PlayRequest{Station: station, Output: sel.ID})
 }
 
-// target picks the provider for pause, stop and volume: the one whose station
-// is playing if it is up, else any provider that is up.
-func (a *App) target() (*provider, error) {
+// target picks the provider for pause, stop and volume on the selected
+// speakers: the one whose station is playing there if it is up and reaches
+// them, else the one with the freshest state for them, else any that reaches
+// them.
+func (a *App) target() (*provider, string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if f := a.freshest(); f != nil {
-		if o, _ := a.owner(f.state.URI); o != nil && o.up {
-			return o, nil
+	id := a.selected(a.speakers()).ID
+	if f := a.freshest(id); f != nil {
+		if o, _ := a.owner(f.states[id].URI); o != nil && o.up && o.reaches(id) {
+			return o, id, nil
 		}
-		return f, nil
+		return f, id, nil
 	}
 	for _, p := range a.providers {
-		if p.up {
-			return p, nil
+		if p.up && p.reaches(id) {
+			return p, id, nil
 		}
 	}
-	return nil, errors.New("no Ranger Radio provider is reachable")
+	return nil, "", errors.New("no Ranger Radio provider can reach these speakers")
 }
 
 func (a *App) simple(path string) error {
-	p, err := a.target()
+	p, id, err := a.target()
 	if err != nil {
 		return err
 	}
-	return a.command(p, path, nil)
+	return a.command(p, path, radio.OutputRequest{Output: id})
 }
 
 func (a *App) Pause() error  { return a.simple(radio.PathPause) }
@@ -241,11 +379,11 @@ func (a *App) Resume() error { return a.simple(radio.PathResume) }
 func (a *App) Stop() error   { return a.simple(radio.PathStop) }
 
 func (a *App) SetVolume(v int) error {
-	p, err := a.target()
+	p, id, err := a.target()
 	if err != nil {
 		return err
 	}
-	return a.command(p, radio.PathVolume, radio.VolumeRequest{Volume: v})
+	return a.command(p, radio.PathVolume, radio.VolumeRequest{Volume: v, Output: id})
 }
 
 // Refresh browses for providers again now, rather than at the next interval.
@@ -284,7 +422,9 @@ func (a *App) SaveSettings(providers string) error {
 	if err != nil {
 		return err
 	}
-	next := &Config{Providers: list}
+	a.mu.Lock()
+	next := &Config{Providers: list, Speaker: a.cfg.Speaker}
+	a.mu.Unlock()
 	if err := next.Save(); err != nil {
 		return fmt.Errorf("could not save: %w", err)
 	}

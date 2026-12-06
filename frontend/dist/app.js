@@ -18,6 +18,7 @@ const el = {
     aboutBack: $("aboutBack"), aboutRows: $("aboutRows"), aboutClose: $("aboutClose"),
     aboutUpdate: $("aboutUpdate"), aboutCheck: $("aboutCheck"),
     update: $("update"), updateText: $("updateText"), updateBtn: $("updateBtn"),
+    speakers: $("speakers"),
 };
 
 const DEFAULT_MAX_VOLUME = 80;
@@ -199,6 +200,28 @@ function stationByKey(key) {
 
 // --- rendering -------------------------------------------------------------
 
+// The speaker picker: one button per set of speakers, saying what plays
+// there. Hidden when there is only one, which is the usual case.
+let speakersKey = "";
+function renderSpeakers(s) {
+    const list = s.speakers || [];
+    el.speakers.hidden = list.length < 2;
+    if (list.length < 2) return;
+    const key = JSON.stringify([s.speaker, list]);
+    if (key === speakersKey) return;
+    speakersKey = key;
+    el.speakers.replaceChildren(...list.map((sp) => {
+        const b = document.createElement("button");
+        b.type = "button";
+        b.className = "speaker" + (sp.id === s.speaker ? " selected" : "") + (sp.status === "play" ? " playing" : "");
+        b.setAttribute("aria-pressed", sp.id === s.speaker ? "true" : "false");
+        const what = sp.status === "play" ? (sp.station || "playing") : sp.status === "pause" ? "paused" : "stopped";
+        b.append(sp.name, Object.assign(document.createElement("small"), { textContent: what }));
+        b.addEventListener("click", () => call((a) => a.SelectSpeaker(sp.id)));
+        return b;
+    }));
+}
+
 // The now-playing picture: the first of sources that loads, else the app
 // icon. Only touches the image when the choice changes, so a state push
 // does not reload it.
@@ -286,15 +309,21 @@ function render() {
     }
     el.nowLabel.textContent = output + (playing ? " · playing" : paused ? " · paused" : "");
 
-    const upKeys = new Set(up.map((p) => p.key));
+    // With several sets of speakers, a provider that can't reach the picked
+    // one shows its tiles dimmed and says so.
+    renderSpeakers(s);
+    const several = (s.speakers || []).length > 1;
+    const upKeys = new Set(up.filter((p) => p.reaches || !several).map((p) => p.key));
     el.stations.querySelectorAll(".station").forEach((b) => {
         b.classList.toggle("playing", !!(ours && playing && b.dataset.key === playingKey));
         b.disabled = !reachable || !upKeys.has(b.dataset.provider);
     });
     el.stations.querySelectorAll(".provider").forEach((g) => {
         const p = providers.find((x) => x.key === g.dataset.provider);
+        const elsewhere = !!p && p.up && several && !p.reaches;
         g.classList.toggle("down", !!p && !p.up);
-        g.querySelector(".provider-state").textContent = p && !p.up ? "offline" : "";
+        g.classList.toggle("elsewhere", elsewhere);
+        g.querySelector(".provider-state").textContent = p && !p.up ? "offline" : elsewhere ? "can't play to " + output : "";
     });
 
     // Transport acts on the speakers whatever is playing. From stop, Play

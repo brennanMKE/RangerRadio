@@ -199,7 +199,7 @@ func TestMPDUnreachable(t *testing.T) {
 	addr := ln.Addr().String()
 	ln.Close()
 	p := newProvider(config{Name: "Speaker", OutputMode: "mpd", MPDAddr: addr, OutputName: "Living Room", MaxVolume: 80, ImagesDir: t.TempDir()}, testStations)
-	st := p.poll(t.Context())
+	st := p.poll(t.Context(), p.speakers[0])
 	if st.Reachable || st.Error == "" {
 		t.Errorf("state with MPD down: %+v", st)
 	}

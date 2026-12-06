@@ -258,6 +258,34 @@ input[type="range"]:disabled { opacity: 0.4; }
 }
 .notice.bad { border-color: var(--bad); background: #3a1716; }
 
+/* --- speaker picker ---------------------------------------------------- */
+
+.speakers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+}
+.speakers[hidden] { display: none; }
+.speaker {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    min-width: 160px;
+    padding: 10px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+    background: transparent;
+    text-align: left;
+    font-size: 17px;
+    font-weight: 700;
+}
+.speaker small { font-size: 13px; font-weight: 400; color: var(--muted, #9fb3a6); }
+.speaker.selected { border-color: var(--accent); background: rgba(224, 168, 58, 0.12); }
+.speaker.playing small::before { content: "♪ "; color: var(--accent); }
+
+.provider.elsewhere .station-grid { opacity: 0.45; }
+
 .update {
     display: flex;
     align-items: center;
