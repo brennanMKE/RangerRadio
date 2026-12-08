@@ -32,6 +32,9 @@ running MPD, and the app then lets you pick one
   providers over mDNS, shows their stations grouped by provider, and sends
   each command to the right one: Play to the provider that owns the station,
   and Pause, Stop and volume to the provider whose station is playing.
+  Music it starts holds a play lease that the panel renews; if the panel
+  goes away, the provider fades the music and stops it within 10 minutes
+  ([docs/play-lease.md](docs/play-lease.md)).
   Space plays or pauses and the up and down arrows change the volume.
   Resting the pointer on a station shows what it's playing now, without
   playing it (`tracks.go`): SomaFM's song list for its channels, else the

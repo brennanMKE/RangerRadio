@@ -264,6 +264,7 @@ type speaker struct {
 	last    radio.State
 	hasLast bool
 	lastErr string // the last poll error, for the log
+	lease   *lease // see lease.go
 }
 
 func (sp *speaker) output() radio.Output {
@@ -289,6 +290,7 @@ type provider struct {
 	subs map[*subscriber]struct{}
 
 	poke chan struct{} // poll now rather than at the next tick
+	now  func() time.Time
 }
 
 func newProvider(cfg config, stations []radio.Station) *provider {
@@ -297,6 +299,7 @@ func newProvider(cfg config, stations []radio.Station) *provider {
 		stations: stations,
 		subs:     map[*subscriber]struct{}{},
 		poke:     make(chan struct{}, 1),
+		now:      time.Now,
 	}
 	list := cfg.Speakers
 	if len(list) == 0 {
@@ -393,17 +396,17 @@ func (p *provider) poll(ctx context.Context, sp *speaker) radio.State {
 	} else if logIt {
 		log.Printf("%s is answering again (%s)", sp.name, sp.out.Where())
 	}
-	p.setState(sp, st)
-	return st
+	return p.setState(sp, st)
 }
 
-// setState records st and queues it for every event stream that wants this
-// speaker, if it changed.
-func (p *provider) setState(sp *speaker, st radio.State) {
+// setState adds the lease to st, records it and queues it for every event
+// stream that wants this speaker, if it changed. It returns st as recorded.
+func (p *provider) setState(sp *speaker, st radio.State) radio.State {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	p.leaseFields(sp, &st)
 	if sp.hasLast && st.Same(sp.last) {
-		return
+		return st
 	}
 	sp.last, sp.hasLast = st, true
 	def := sp == p.speakers[0]
@@ -412,6 +415,7 @@ func (p *provider) setState(sp *speaker, st radio.State) {
 			s.queue(st)
 		}
 	}
+	return st
 }
 
 func (s *subscriber) queue(st radio.State) { // caller holds provider.mu
@@ -475,19 +479,22 @@ type errBadRequest struct{ msg string }
 
 func (e errBadRequest) Error() string { return e.msg }
 
-func (p *provider) play(ctx context.Context, sp *speaker, id string) error {
+func (p *provider) play(ctx context.Context, sp *speaker, id string, wantLease bool) (*radio.Lease, error) {
 	s, ok := p.station(id)
 	if !ok {
-		return errBadRequest{fmt.Sprintf("%s has no station %q", p.cfg.Name, id)}
+		return nil, errBadRequest{fmt.Sprintf("%s has no station %q", p.cfg.Name, id)}
 	}
 	// Whoever used the speakers last may have left them loud (AirPlay sets
 	// the volume from the sender). Never start a station above the ceiling.
 	if vs, err := sp.out.State(ctx); err == nil && vs.Volume > sp.maxVolume {
 		if err := p.setVolume(ctx, sp, sp.maxVolume); err != nil {
-			return err
+			return nil, err
 		}
 	}
-	return sp.out.Play(ctx, s)
+	if err := sp.out.Play(ctx, s); err != nil {
+		return nil, err
+	}
+	return p.grant(sp, s.URI, wantLease), nil
 }
 
 func (p *provider) setVolume(ctx context.Context, sp *speaker, v int) error {
@@ -532,48 +539,68 @@ func (p *provider) routes() http.Handler {
 	})
 	mux.HandleFunc("GET "+radio.PathEvents, p.events)
 
-	mux.HandleFunc("POST "+radio.PathPlay, p.command("play", func(ctx context.Context, body []byte) (*speaker, error) {
+	mux.HandleFunc("POST "+radio.PathPlay, p.command("play", func(ctx context.Context, body []byte) (*speaker, *radio.Lease, error) {
 		var req radio.PlayRequest
 		if err := json.Unmarshal(body, &req); err != nil || strings.TrimSpace(req.Station) == "" {
-			return nil, errBadRequest{`play needs {"station":"<id>"}`}
+			return nil, nil, errBadRequest{`play needs {"station":"<id>"}`}
 		}
 		sp, err := p.speaker(req.Output)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return sp, p.locked(sp, func() error { return p.play(ctx, sp, req.Station) })
+		var l *radio.Lease
+		err = p.locked(sp, func() (err error) {
+			l, err = p.play(ctx, sp, req.Station, req.Lease)
+			return err
+		})
+		return sp, l, err
 	}))
+	mux.HandleFunc("POST "+radio.PathLease, func(w http.ResponseWriter, r *http.Request) {
+		var req radio.LeaseRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&req); err != nil || req.ID == "" {
+			writeJSON(w, http.StatusBadRequest, radio.ErrorBody{Error: `lease needs {"id":"<lease id>"}`})
+			return
+		}
+		l, ok := p.renew(req.ID)
+		if !ok {
+			log.Printf("lease from %s: %s has ended", clientName(r), short(req.ID))
+			writeJSON(w, http.StatusGone, radio.ErrorBody{Error: "that lease has ended"})
+			return
+		}
+		p.pokeSoon()
+		writeJSON(w, http.StatusOK, l)
+	})
 	simple := func(name string, run func(output, context.Context) error) {
-		mux.HandleFunc("POST /api/"+name, p.command(name, func(ctx context.Context, body []byte) (*speaker, error) {
+		mux.HandleFunc("POST /api/"+name, p.command(name, func(ctx context.Context, body []byte) (*speaker, *radio.Lease, error) {
 			var req radio.OutputRequest
 			if len(strings.TrimSpace(string(body))) > 0 {
 				if err := json.Unmarshal(body, &req); err != nil {
-					return nil, errBadRequest{name + ` takes an optional {"output":"<id>"}`}
+					return nil, nil, errBadRequest{name + ` takes an optional {"output":"<id>"}`}
 				}
 			}
 			sp, err := p.speaker(req.Output)
 			if err != nil {
-				return nil, err
+				return nil, nil, err
 			}
-			return sp, p.locked(sp, func() error { return run(sp.out, ctx) })
+			return sp, nil, p.locked(sp, func() error { return run(sp.out, ctx) })
 		}))
 	}
 	simple("pause", output.Pause)
 	simple("resume", output.Resume)
 	simple("stop", output.Stop)
-	mux.HandleFunc("POST "+radio.PathVolume, p.command("volume", func(ctx context.Context, body []byte) (*speaker, error) {
+	mux.HandleFunc("POST "+radio.PathVolume, p.command("volume", func(ctx context.Context, body []byte) (*speaker, *radio.Lease, error) {
 		var req radio.VolumeRequest
 		if err := json.Unmarshal(body, &req); err != nil {
-			return nil, errBadRequest{`volume needs {"volume":<0-100>}`}
+			return nil, nil, errBadRequest{`volume needs {"volume":<0-100>}`}
 		}
 		if err := req.Validate(); err != nil {
-			return nil, errBadRequest{err.Error()}
+			return nil, nil, errBadRequest{err.Error()}
 		}
 		sp, err := p.speaker(req.Output)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		return sp, p.locked(sp, func() error { return p.setVolume(ctx, sp, req.Volume) })
+		return sp, nil, p.locked(sp, func() error { return p.setVolume(ctx, sp, req.Volume) })
 	}))
 	return mux
 }
@@ -586,14 +613,15 @@ func (p *provider) locked(sp *speaker, run func() error) error {
 
 // command wraps one action: run it against a player, then answer with the
 // state that follows it, and poll again shortly so the event streams catch
-// what the player settles on.
-func (p *provider) command(name string, run func(context.Context, []byte) (*speaker, error)) http.HandlerFunc {
+// what the player settles on. A Play that granted a lease answers with a
+// radio.PlayResponse, which reads as the State to a panel that didn't ask.
+func (p *provider) command(name string, run func(context.Context, []byte) (*speaker, *radio.Lease, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(io.LimitReader(r.Body, 4096))
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
-		sp, err := run(ctx, body)
+		sp, l, err := run(ctx, body)
 
 		log.Printf("%s from %s: %s%s", name, clientName(r), strings.TrimSpace(string(body)), errSuffix(err))
 		var bad errBadRequest
@@ -608,6 +636,10 @@ func (p *provider) command(name string, run func(context.Context, []byte) (*spea
 		}
 		st := p.poll(ctx, sp)
 		p.pokeSoon()
+		if l != nil {
+			writeJSON(w, http.StatusOK, radio.PlayResponse{State: st, Lease: l})
+			return
+		}
 		writeJSON(w, http.StatusOK, st)
 	}
 }
@@ -752,6 +784,9 @@ func (p *provider) run(ctx context.Context) {
 		case <-p.poke:
 		}
 		p.pollAll(ctx)
+		for _, sp := range p.speakers {
+			p.tend(ctx, sp)
+		}
 	}
 }
 

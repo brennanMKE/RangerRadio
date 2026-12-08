@@ -39,6 +39,8 @@ type App struct {
 
 	update UpdateStatus // see updater.go
 	latest ghRelease
+
+	lease *heldLease // the play lease this panel renews, see lease.go
 }
 
 func NewApp() *App {
@@ -70,6 +72,7 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.run = run
 	go a.watchUpdates(run)
+	go a.keepLease(run)
 }
 
 func (a *App) shutdown(context.Context) {
@@ -131,6 +134,7 @@ type Status struct {
 	Output    string         `json:"output"`   // the selected speakers' name: "Front Speakers"
 	Error     string         `json:"error"`
 	MDNSError string         `json:"mdnsError"`
+	StopsAt   int64          `json:"stopsAt"` // unix seconds: the selected speakers' music is fading and stops then, 0 if not
 	Update    UpdateStatus   `json:"update"`
 }
 
@@ -167,6 +171,14 @@ func (a *App) GetStatus() Status {
 		})
 	}
 	sort.Slice(s.Providers, func(i, j int) bool { return s.Providers[i].Name < s.Providers[j].Name })
+
+	// Only the provider holding a lease reports it, and it may not be the
+	// freshest, so look at them all.
+	for _, p := range a.providers {
+		if st := p.states[sel.ID]; st != nil && st.Fading && st.LeaseExpires > s.StopsAt {
+			s.StopsAt = st.LeaseExpires
+		}
+	}
 
 	if p := a.freshest(sel.ID); p != nil {
 		st := *p.states[sel.ID]
@@ -292,9 +304,12 @@ func (a *App) command(p *provider, path string, body any) error {
 	a.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Second)
 	defer cancel()
-	st, err := a.postJSON(ctx, base, path, body)
+	st, l, err := a.postJSON(ctx, base, path, body)
 	if err != nil {
 		return err
+	}
+	if path == radio.PathPlay {
+		a.holdLease(p, l)
 	}
 	a.setState(p, st)
 	return nil
@@ -341,7 +356,7 @@ func (a *App) Play(providerKey, station string) error {
 	if !ok {
 		return fmt.Errorf("%s can't play to %s", p.label(), sel.Name)
 	}
-	return a.command(p, radio.PathPlay, radio.PlayRequest{Station: station, Output: sel.ID})
+	return a.command(p, radio.PathPlay, radio.PlayRequest{Station: station, Output: sel.ID, Lease: true})
 }
 
 // target picks the provider for pause, stop and volume on the selected

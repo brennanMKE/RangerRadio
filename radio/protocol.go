@@ -13,6 +13,7 @@
 //	POST /api/play      PlayRequest
 //	POST /api/pause, /api/resume, /api/stop
 //	POST /api/volume    VolumeRequest
+//	POST /api/lease     LeaseRequest, renews a play lease (see below)
 //	GET  /healthz       "ok"
 //	GET  /api/images/x  a station picture or the banner (see Station.Image)
 //
@@ -29,12 +30,29 @@
 // on the default. GET /api/state takes ?output=<id>, and GET /api/events
 // sends only the default speakers' state unless asked for ?outputs=all, so a
 // panel from before speakers sees what it always did.
+//
+// Play leases. A Play may ask for a lease (PlayRequest.Lease), so music never
+// plays on after whoever started it has gone: a panel that quit, a
+// workstation asleep, Home Assistant down. The answer to that Play is a
+// PlayResponse carrying the Lease. The holder renews it with POST /api/lease
+// every LeaseRenewEvery; each renewal sets it LeaseDuration ahead. In the last
+// LeaseFadeWindow with no renewal, the provider lowers the volume once a
+// minute by LeaseFadeStepPercent of the level it had when the fade began, and
+// when the lease runs out it stops the music and puts that level back. A
+// renewal during the fade puts the volume back and carries on.
+//
+// Whoever touches the music next takes it over and the lease ends: another
+// station, a stop or pause, or a volume change during the fade. Renewing an
+// ended lease answers 410 Gone. A Play without Lease gets no lease, so music
+// plays until someone stops it, as before. Leases live in the provider's
+// memory and end if it restarts.
 package radio
 
 import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 )
 
 const (
@@ -51,6 +69,7 @@ const (
 	PathResume   = "/api/resume"
 	PathStop     = "/api/stop"
 	PathVolume   = "/api/volume"
+	PathLease    = "/api/lease"
 	PathHealth   = "/healthz"
 	PathImages   = "/api/images/" // + a file name from the provider's images directory
 
@@ -68,6 +87,14 @@ const (
 	QueryOutputs = "outputs"
 	TXTRepo      = "repo"     // https://github.com/brennanMKE/RangerRadio
 	TXTReleases  = "releases" // .../releases
+)
+
+// Play lease timing, see the package comment.
+const (
+	LeaseDuration        = 10 * time.Minute
+	LeaseRenewEvery      = 3 * time.Minute
+	LeaseFadeWindow      = 5 * time.Minute
+	LeaseFadeStepPercent = 20
 )
 
 // Info describes a provider.
@@ -132,6 +159,12 @@ type State struct {
 	Reachable bool   `json:"reachable"` // false when the provider cannot reach Volumio
 	Error     string `json:"error,omitempty"`
 	Updated   int64  `json:"updated"` // unix seconds
+
+	// LeaseExpires is when this provider stops the music unless its play
+	// lease is renewed (unix seconds), and Fading says the volume is coming
+	// down for that. Zero and false when it holds no lease on these speakers.
+	LeaseExpires int64 `json:"leaseExpires,omitempty"`
+	Fading       bool  `json:"fading,omitempty"`
 }
 
 // Same reports whether two states would look identical on the panel, ignoring
@@ -144,6 +177,27 @@ func (s State) Same(o State) bool {
 type PlayRequest struct {
 	Station string `json:"station"`
 	Output  string `json:"output,omitempty"` // Output.ID; empty means the default
+	Lease   bool   `json:"lease,omitempty"`  // ask for a play lease
+}
+
+// PlayResponse is the answer to a Play: the new State, plus the Lease when one
+// was asked for. A panel that knows nothing of leases reads it as a State.
+type PlayResponse struct {
+	State
+	Lease *Lease `json:"lease,omitempty"`
+}
+
+// Lease is a play lease: renew it by ID before Expires (unix seconds).
+type Lease struct {
+	ID      string `json:"id"`
+	Output  string `json:"output"` // Output.ID
+	Expires int64  `json:"expires"`
+}
+
+// LeaseRequest renews a lease. The answer is the Lease with its new Expires,
+// or 410 Gone when it has ended.
+type LeaseRequest struct {
+	ID string `json:"id"`
 }
 
 // OutputRequest is the optional body of pause, resume and stop.

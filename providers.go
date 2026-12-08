@@ -103,8 +103,9 @@ func (a *App) getJSON(ctx context.Context, base, path string, out any) error {
 	return json.NewDecoder(resp.Body).Decode(out)
 }
 
-// postJSON sends a command and returns the provider's state after it.
-func (a *App) postJSON(ctx context.Context, base, path string, body any) (*radio.State, error) {
+// postJSON sends a command and returns the provider's state after it, and
+// the play lease when a Play asked for one and the provider granted it.
+func (a *App) postJSON(ctx context.Context, base, path string, body any) (*radio.State, *radio.Lease, error) {
 	var buf io.Reader = http.NoBody
 	if body != nil {
 		raw, _ := json.Marshal(body)
@@ -115,22 +116,22 @@ func (a *App) postJSON(ctx context.Context, base, path string, body any) (*radio
 	a.panelHeader(req)
 	resp, err := cmdClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<16))
 	if resp.StatusCode != http.StatusOK {
 		var e radio.ErrorBody
 		if json.Unmarshal(raw, &e) == nil && e.Error != "" {
-			return nil, errors.New(e.Error)
+			return nil, nil, errors.New(e.Error)
 		}
-		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+		return nil, nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}
-	var st radio.State
-	if err := json.Unmarshal(raw, &st); err != nil {
-		return nil, err
+	var pr radio.PlayResponse
+	if err := json.Unmarshal(raw, &pr); err != nil {
+		return nil, nil, err
 	}
-	return &st, nil
+	return &pr.State, pr.Lease, nil
 }
 
 // watch runs until ctx is cancelled (the provider was forgotten or the app

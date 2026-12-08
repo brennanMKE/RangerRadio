@@ -428,6 +428,9 @@ function renderNotice(s, st, providers, up, output) {
         bad = true;
     } else if (st && !st.reachable) {
         msg = up.map((p) => p.name).join(", ") + " can't reach the " + output + (st.error ? " (" + st.error + ")" : "") + ".";
+    } else if (s.stopsAt && st && st.status === "play") {
+        const at = new Date(s.stopsAt * 1000).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+        msg = "Whatever started this music has stopped checking in, so it's fading and stops at " + at + ". Pick a station to keep music playing.";
     } else if (st && st.status !== "stop" && st.service && st.service !== "webradio") {
         msg = "Someone is playing " + serviceName(st.service) + " on the " + output + ". Picking a station takes over.";
     }
