@@ -2,8 +2,14 @@
 
 Built in the panel, the provider and the contract (`radio/protocol.go`); the
 provider's side is in `cmd/ranger-radio-provider/lease.go`, the panel's in
-`lease.go`. Not yet deployed to the workshop's providers and workstations,
-and Home Assistant's evening music doesn't use it yet.
+`lease.go`. Shipped in 0.8.0.
+
+**In the workshop since 2026-12-20:** 0.8.1 runs on all three providers
+(vega, rigel and bellatrix, deployed with pi-fleet) and on the greenpi and
+rainbowpi panels. A Mac or other workstation gets leases once its app is
+updated to 0.8.0 or later; until then its Plays carry no lease. Home
+Assistant's evening music doesn't use leases, and it is turned off for now
+(see the Workshop repo's `docs/Ranger-Radio-evening-music-disabled.md`).
 
 ## Why
 
