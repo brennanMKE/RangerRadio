@@ -312,9 +312,10 @@ func newProvider(cfg config, stations []radio.Station) *provider {
 	return p
 }
 
+// station finds an in-season station by id: one out of season can't be played.
 func (p *provider) station(id string) (radio.Station, bool) {
 	for _, s := range p.stations {
-		if s.ID == id {
+		if s.ID == id && s.InSeason(p.now()) {
 			return s, true
 		}
 	}
@@ -521,10 +522,14 @@ func (p *provider) routes() http.Handler {
 		writeJSON(w, http.StatusOK, info)
 	})
 	mux.HandleFunc("GET "+radio.PathStations, func(w http.ResponseWriter, _ *http.Request) {
-		list := make([]radio.Station, len(p.stations))
-		for i, s := range p.stations {
+		list := make([]radio.Station, 0, len(p.stations))
+		now := p.now()
+		for _, s := range p.stations {
+			if !s.InSeason(now) {
+				continue // seasonal, and not its season today
+			}
 			s.Image = p.imageURL("station-" + s.ID)
-			list[i] = s
+			list = append(list, s)
 		}
 		writeJSON(w, http.StatusOK, list)
 	})

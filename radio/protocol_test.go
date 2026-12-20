@@ -1,6 +1,9 @@
 package radio
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestParseStations(t *testing.T) {
 	good := `[{"id":"bff","name":"BFF.fm","uri":"https://stream.bff.fm/1/mp3.mp3"}]`
@@ -12,6 +15,8 @@ func TestParseStations(t *testing.T) {
 		"no uri":    `[{"id":"a","name":"A"}]`,
 		"bad uri":   `[{"id":"a","name":"A","uri":"file:///etc/passwd"}]`,
 		"not json":  `{`,
+		"from only": `[{"id":"a","name":"A","uri":"http://x","from":"12-01"}]`,
+		"bad date":  `[{"id":"a","name":"A","uri":"http://x","from":"December","until":"12-31"}]`,
 	} {
 		if _, err := ParseStations([]byte(raw)); err == nil {
 			t.Errorf("%s: expected an error", name)
@@ -49,6 +54,31 @@ func TestVolumeRequest(t *testing.T) {
 	for v, ok := range map[int]bool{-1: false, 0: true, 100: true, 101: false} {
 		if (VolumeRequest{Volume: v}.Validate() == nil) != ok {
 			t.Errorf("volume %d: ok should be %v", v, ok)
+		}
+	}
+}
+
+func TestInSeason(t *testing.T) {
+	day := func(m time.Month, d int) time.Time { return time.Date(2026, m, d, 12, 0, 0, 0, time.UTC) }
+	december := Station{From: "12-01", Until: "12-31"}
+	wraps := Station{From: "12-15", Until: "01-06"}
+	for _, c := range []struct {
+		s    Station
+		t    time.Time
+		want bool
+	}{
+		{Station{}, day(time.July, 4), true},
+		{december, day(time.November, 30), false},
+		{december, day(time.December, 1), true},
+		{december, day(time.December, 31), true},
+		{december, day(time.January, 1), false},
+		{wraps, day(time.December, 14), false},
+		{wraps, day(time.December, 25), true},
+		{wraps, day(time.January, 6), true},
+		{wraps, day(time.January, 7), false},
+	} {
+		if got := c.s.InSeason(c.t); got != c.want {
+			t.Errorf("%s-%s on %s: got %v", c.s.From, c.s.Until, c.t.Format("01-02"), got)
 		}
 	}
 }

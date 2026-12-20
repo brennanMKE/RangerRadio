@@ -174,6 +174,11 @@ or add your own:
 Each `id` must be unique across every provider on your network. If two
 providers offer the same station, give one of them a different id.
 
+**Seasonal stations (optional, 0.8.1 and later).** Add `"from"` and `"until"`,
+both `MM-DD` and inclusive, and the provider offers that station only on those
+days in its local time: `"from": "12-01", "until": "12-31"` for December. If
+`from` comes after `until`, the season runs across the new year.
+
 **Pictures (optional).** Put a 300×300 `station-<id>.jpg` for each station, and
 a 1200×400 `banner.jpg` for the provider's heading, in `/etc/ranger-radio/images`.
 Without them, the app uses its own pictures for the stations it knows, and the

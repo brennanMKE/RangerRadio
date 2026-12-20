@@ -136,6 +136,13 @@ type Station struct {
 	Description string `json:"description"`
 	URI         string `json:"uri"` // the stream URL Volumio plays
 
+	// From and Until, both "MM-DD" and inclusive, make a seasonal station: the
+	// provider offers it only on days from From through Until, in its local
+	// time ("12-01" and "12-31" for December). From after Until wraps the new
+	// year ("12-15" to "01-06"). Leave both empty to offer it all year.
+	From  string `json:"from,omitempty"`
+	Until string `json:"until,omitempty"`
+
 	// Image is set by the provider, not read from stations.json: the path of
 	// this station's picture on the provider, with a version so a changed
 	// picture gets a new URL ("/api/images/station-bff.jpg?v=1a2b3c4d").
@@ -236,12 +243,36 @@ func ParseStations(raw []byte) ([]Station, error) {
 		if !strings.HasPrefix(s.URI, "http://") && !strings.HasPrefix(s.URI, "https://") {
 			return nil, fmt.Errorf("station %q: uri must be http(s)", s.ID)
 		}
+		if (s.From == "") != (s.Until == "") {
+			return nil, fmt.Errorf("station %q: from and until go together", s.ID)
+		}
+		if s.From != "" {
+			if _, err := time.Parse("01-02", s.From); err != nil {
+				return nil, fmt.Errorf("station %q: from %q is not MM-DD", s.ID, s.From)
+			}
+			if _, err := time.Parse("01-02", s.Until); err != nil {
+				return nil, fmt.Errorf("station %q: until %q is not MM-DD", s.ID, s.Until)
+			}
+		}
 		if seen[s.ID] {
 			return nil, fmt.Errorf("station id %q is used twice", s.ID)
 		}
 		seen[s.ID] = true
 	}
 	return list, nil
+}
+
+// InSeason reports whether s is offered on the day of t (t's own location).
+// A station with no From/Until is always in season.
+func (s Station) InSeason(t time.Time) bool {
+	if s.From == "" || s.Until == "" {
+		return true
+	}
+	day := t.Format("01-02") // "MM-DD" compares in calendar order
+	if s.From <= s.Until {
+		return day >= s.From && day <= s.Until
+	}
+	return day >= s.From || day <= s.Until
 }
 
 // ParseTXT turns DNS-SD TXT strings ("key=value") into a map. A bare key maps
